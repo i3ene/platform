@@ -1404,13 +1404,13 @@ fn condition(listing: &str) -> HealthReport {
         if status.starts_with("Up") {
             up += 1;
         }
-        if status.contains("(unhealthy)") || status.starts_with("Restarting") {
-            failed.push(service.to_owned());
-        } else if status.starts_with("Exited") && !status.starts_with("Exited (0)") {
-            failed.push(service.to_owned());
-        } else if status.starts_with("Exited (0)")
-            || status.starts_with("Up") && !status.contains("(health: starting)")
+        let ended_well = status.starts_with("Exited (0)");
+        if status.contains("(unhealthy)")
+            || status.starts_with("Restarting")
+            || status.starts_with("Exited") && !ended_well
         {
+            failed.push(service.to_owned());
+        } else if ended_well || status.starts_with("Up") && !status.contains("(health: starting)") {
             ready += 1;
         }
     }

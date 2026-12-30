@@ -18,8 +18,12 @@ impl App {
         theme::heading(ui, self.text(Text::Welcome));
         theme::muted(ui, self.text(Text::WelcomeQuestion));
         ui.add_space(10.0);
-        if theme::choice(ui, self.text(Text::Install), self.text(Text::InstallHint)).clicked() {
-            self.go(Page::InstallElsewhere);
+        let (install, hint) = match self.config.pending {
+            Some(_) => (Text::ResumeTitle, Text::ResumeHint),
+            None => (Text::Install, Text::InstallHint),
+        };
+        if theme::choice(ui, self.text(install), self.text(hint)).clicked() {
+            self.begin_wizard(ui.ctx());
         }
         if theme::choice(ui, self.text(Text::Connect), self.text(Text::ConnectHint)).clicked() {
             self.go(Page::Connect);
@@ -108,9 +112,10 @@ impl App {
         self.attempt += 1;
         self.connecting = Some(address.clone());
         let (network, attempt) = (self.network.clone(), self.attempt);
+        let here = self.config.is_local(&address);
         self.work(ctx, move || Event::Connected {
             attempt,
-            result: network.check(&address, certificate.as_ref()),
+            result: network.check(&address, certificate.as_ref(), here),
             address,
             certificate,
         });
@@ -198,10 +203,11 @@ impl App {
             return;
         };
         let certificate = self.saved_certificate(server);
+        let here = self.config.is_local(address);
         self.status.insert(address.clone(), Status::Checking);
         let (network, address) = (self.network.clone(), address.clone());
         self.work(ctx, move || {
-            let result = network.check(&address, certificate.as_ref());
+            let result = network.check(&address, certificate.as_ref(), here);
             Event::Status(address, result)
         });
     }
@@ -224,6 +230,17 @@ impl App {
             self.confirm_remove(ui, address);
             return;
         }
+        if self.config.pending.is_some()
+            && theme::choice(
+                ui,
+                self.text(Text::ResumeTitle),
+                self.text(Text::ResumeHint),
+            )
+            .clicked()
+        {
+            self.begin_wizard(ui.ctx());
+            return;
+        }
         theme::card(ui, |ui| {
             theme::heading(ui, &server.address.to_string());
             self.show_status(ui, &server.address);
@@ -236,6 +253,11 @@ impl App {
             });
             ui.add_space(4.0);
             ui.horizontal(|ui| {
+                if self.config.is_local(&server.address)
+                    && theme::quiet(ui, self.text(Text::Manage)).clicked()
+                {
+                    self.manage(ui.ctx());
+                }
                 if theme::quiet(ui, self.text(Text::Shortcut)).clicked() {
                     match self.desktop.create_shortcut() {
                         Ok(()) => {
@@ -326,6 +348,11 @@ impl App {
                     });
                 });
                 ui.horizontal(|ui| {
+                    if self.config.is_local(&address)
+                        && theme::quiet(ui, self.text(Text::Manage)).clicked()
+                    {
+                        self.manage(ui.ctx());
+                    }
                     if theme::quiet(ui, self.text(Text::MakeDefault)).clicked() {
                         self.config.default = Some(address.clone());
                         self.save();
@@ -356,7 +383,7 @@ impl App {
     }
 
     /// Offer to make the browser accept the certificate the person has compared.
-    fn browser_card(&mut self, ui: &mut Ui, server: &Server) {
+    pub(super) fn browser_card(&mut self, ui: &mut Ui, server: &Server) {
         theme::card(ui, |ui| {
             ui.label(RichText::new(self.text(Text::BrowserTitle)).strong());
             ui.label(self.text(Text::BrowserDetails));

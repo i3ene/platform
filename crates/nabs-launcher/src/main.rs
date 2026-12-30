@@ -10,6 +10,7 @@ mod certificate;
 mod config;
 mod desktop;
 mod network;
+mod server;
 mod texts;
 mod theme;
 
@@ -25,6 +26,9 @@ fn main() -> ExitCode {
     let store = match config::Store::user() {
         Ok(store) => store,
         Err(error) => return failed(&error),
+    };
+    let Some(workshop) = server::Workshop::user() else {
+        return failed(&config::ConfigError::NoHome);
     };
     let mut viewport = ViewportBuilder::default()
         .with_app_id(desktop::APP_ID)
@@ -46,6 +50,7 @@ fn main() -> ExitCode {
                 store,
                 Arc::new(network::Https),
                 Arc::new(desktop::Native),
+                workshop,
                 texts::Language::of_desktop(),
             )))
         }),

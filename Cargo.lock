@@ -2046,6 +2046,7 @@ dependencies = [
  "sys-locale",
  "tempfile",
  "thiserror 2.0.21",
+ "time",
  "ureq",
  "winresource",
 ]

@@ -24,6 +24,9 @@ pub struct Problem {
     pub message: String,
     /// The installation cannot work; otherwise it is a recommendation.
     pub blocking: bool,
+    /// The port that is taken.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub port: Option<u16>,
 }
 
 /// An installation this host already has.
@@ -66,10 +69,13 @@ pub fn check(port: u16) -> Report {
         .collect();
     for port in [port, KEYCLOAK_ADMIN_PORT] {
         if in_use(&listening, port) {
-            problems.push(blocking(
-                "port_in_use",
-                format!("another program already uses port {port}"),
-            ));
+            problems.push(Problem {
+                port: Some(port),
+                ..blocking(
+                    "port_in_use",
+                    format!("another program already uses port {port}"),
+                )
+            });
         }
     }
     // Memory and disk are recommendations, as for `init`.
@@ -80,6 +86,7 @@ pub fn check(port: u16) -> Report {
                 code,
                 message,
                 blocking: false,
+                port: None,
             }),
     );
     Report {
@@ -98,6 +105,7 @@ fn blocking(code: &'static str, message: String) -> Problem {
         code,
         message,
         blocking: true,
+        port: None,
     }
 }
 
