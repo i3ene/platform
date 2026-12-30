@@ -331,10 +331,13 @@ Errors go to stderr as text or, with `--output json`, as `{code, message}`; chec
 | Command | Purpose |
 |---|---|
 | `version`, `doctor` | CLI version; check config, the Docker and Compose versions and `/var/run/docker.sock`. |
+| `doctor --new-installation [--port PORT]` | Before installing: is this host ready, and which installations does it have? Exit code 9 if something is missing. |
+| `release fetch`, `release check`, `release install` | Put the newest release into a new `--platform-dir`; look for a newer one; update to it with backup and rollback, as the admin panel does. |
 | `init [--host NAME] [--port PORT] [--listen ADDR] [--disposable] [--dry-run]` | Create `deployment.json` (deployment ID) and the stack secrets in `stack/`. |
 | `up [--profile …] [--build-from DIR --ui-from DIR] [--wait-timeout 600]`, `down [--volumes]`, `compose -- ARGS` | Run the self-hosted stack (see above). |
+| `start [--wait-timeout 600]` | Start a stopped stack as the last `up` left it. |
 | `update [--wait-timeout 600]` | Bring the installation to this platform checkout. |
-| `status` | Compare the installed release and services with the checkout; warn about expiring certificates. |
+| `status [--services]` | Compare the installed release and services with the checkout; warn about expiring certificates. With `--services`, also ask Docker how the services are. |
 | `renew-certificates [--wait-timeout 600]` | Issue new certificates under a new local CA and restart the stack. |
 | `maintenance on --reason "…" [--until 2030-01-02T18:00:00+01:00]` | Pause work. The reason and estimated end are public. The estimate never ends maintenance. |
 | `maintenance status` / `maintenance off` | Inspect the hold or reopen access, even if the application is down. |

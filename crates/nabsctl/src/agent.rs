@@ -1,7 +1,7 @@
 //! The host agent: Diagnostics asks it over a Unix socket to restart, update or roll
 //! back one service of this installation. It serves one request at a time.
 
-mod release_update;
+pub mod release_update;
 
 use std::{
     cell::Cell,

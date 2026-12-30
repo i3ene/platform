@@ -39,6 +39,21 @@ pub enum ProbeError {
     Io(io::ErrorKind),
 }
 
+impl ProbeError {
+    /// The stable name of the problem in JSON output.
+    pub fn code(&self) -> &'static str {
+        match self {
+            Self::DockerMissing => "docker_missing",
+            Self::ComposeUnavailable => "compose_unavailable",
+            Self::ComposeTooOld(_) => "compose_too_old",
+            Self::EngineTooOld(_) => "docker_too_old",
+            Self::DaemonUnavailable => "docker_daemon_unavailable",
+            Self::Timeout => "docker_timeout",
+            Self::Io(_) => "docker_io",
+        }
+    }
+}
+
 /// Check tooling and access, not whether an ERP stack is installed or healthy.
 pub fn probe_local() -> Result<(), ProbeError> {
     let compose =
@@ -63,18 +78,28 @@ pub fn probe_local() -> Result<(), ProbeError> {
 /// What this host lacks for a new installation, one sentence each. What cannot be read is
 /// not reported.
 pub fn missing_requirements() -> Vec<String> {
-    let mut missing = Vec::new();
-    match probe_local() {
-        Ok(()) => {
-            if let Some(dir) = storage_dir() {
-                missing.extend(low_disk(&dir, free_bytes(Path::new(&dir))));
-            }
-        }
-        Err(error) => missing.push(error.to_string()),
-    }
+    let docker = probe_local();
+    let reachable = docker.is_ok();
+    let resources = low_resources(reachable);
+    docker
+        .err()
+        .map(|error| error.to_string())
+        .into_iter()
+        .chain(resources.into_iter().map(|(_, message)| message))
+        .collect()
+}
+
+/// Too little disk space (known only when Docker is `reachable`) or memory.
+pub(crate) fn low_resources(reachable: bool) -> Vec<(&'static str, String)> {
+    let disk = reachable
+        .then(storage_dir)
+        .flatten()
+        .and_then(|dir| low_disk(&dir, free_bytes(Path::new(&dir))));
     let meminfo = fs::read_to_string("/proc/meminfo").unwrap_or_default();
-    missing.extend(low_memory(&meminfo));
-    missing
+    disk.map(|message| ("low_disk", message))
+        .into_iter()
+        .chain(low_memory(&meminfo).map(|message| ("low_memory", message)))
+        .collect()
 }
 
 /// Where Docker keeps images and data.

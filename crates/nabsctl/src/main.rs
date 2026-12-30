@@ -78,6 +78,17 @@ enum Command {
         #[arg(long)]
         expose_keycloak_admin: bool,
     },
+    /// Start a stopped stack again as the last `up` left it and wait until it is healthy.
+    Start {
+        /// Seconds to wait for health after starting the containers.
+        #[arg(long, default_value_t = 600)]
+        wait_timeout: u64,
+    },
+    /// Fetch, look for and install platform releases.
+    Release {
+        #[command(subcommand)]
+        command: ReleaseCommand,
+    },
     /// Bring the installation to this platform checkout: add new generated settings, give
     /// the administrator the release's permissions, pull images.lock and recreate the
     /// remembered profiles.
@@ -101,7 +112,11 @@ enum Command {
     },
     /// Show the running release, the release of the platform checkout and the services that
     /// differ from the release.
-    Status,
+    Status {
+        /// Also ask Docker how the services are.
+        #[arg(long)]
+        services: bool,
+    },
     /// Back up the whole installation, check a backup, or restore one into an empty deployment.
     Backup {
         #[command(subcommand)]
@@ -165,7 +180,15 @@ enum Command {
     },
     /// Check local configuration, the Docker and Compose versions and Docker access without
     /// changing services.
-    Doctor,
+    Doctor {
+        /// Check this host for a new installation instead: Docker, Git, memory, disk space,
+        /// free ports and installations it already has. Needs no deployment.
+        #[arg(long)]
+        new_installation: bool,
+        /// HTTPS port the new installation will use.
+        #[arg(long, default_value_t = 443, requires = "new_installation", value_parser = clap::value_parser!(u16).range(1..))]
+        port: u16,
+    },
     /// Print the nabsctl version.
     Version,
     /// Prepare the stack of deploy/compose.yaml for Coolify or Portainer: run inside its
@@ -205,6 +228,18 @@ enum MaintenanceCommand {
     Off,
     /// Show whether maintenance is on, since when, why and who started it.
     Status,
+}
+
+#[derive(Subcommand)]
+enum ReleaseCommand {
+    /// Put the newest platform release into --platform-dir, a new directory.
+    Fetch,
+    /// Look for a newer release and show what it brings. Changes no service.
+    Check,
+    /// Update to the newest release as the admin panel does: back up, bring the platform
+    /// directory and nabsctl to the release, update and wait for health; on failure the
+    /// previous release comes back.
+    Install,
 }
 
 #[derive(Subcommand)]
@@ -266,6 +301,8 @@ enum CliError {
     Backup(BackupError),
     #[error("docker compose exited with status {0}")]
     Passthrough(i32),
+    #[error("this host is not ready for a new installation; see the report")]
+    HostNotReady,
     #[error("cannot write command output")]
     Output,
 }
@@ -290,13 +327,8 @@ impl CliError {
             Self::Config(ConfigError::Io(_)) => ("config_io", 3),
             Self::Config(ConfigError::Serialize) => ("internal", 1),
             Self::Config(_) => ("invalid_config", 6),
-            Self::Probe(ProbeError::DockerMissing) => ("docker_missing", 9),
-            Self::Probe(ProbeError::ComposeUnavailable) => ("compose_unavailable", 9),
-            Self::Probe(ProbeError::ComposeTooOld(_)) => ("compose_too_old", 9),
-            Self::Probe(ProbeError::EngineTooOld(_)) => ("docker_too_old", 9),
-            Self::Probe(ProbeError::DaemonUnavailable) => ("docker_daemon_unavailable", 9),
-            Self::Probe(ProbeError::Timeout) => ("docker_timeout", 9),
-            Self::Probe(ProbeError::Io(_)) => ("docker_io", 9),
+            Self::Probe(error) => (error.code(), 9),
+            Self::HostNotReady => ("host_not_ready", 9),
             Self::Stack(
                 StackError::InvalidHost
                 | StackError::UnsupportedPath
@@ -312,6 +344,11 @@ impl CliError {
             Self::Stack(StackError::Unpublished(_)) => ("images_unpublished", 5),
             Self::Stack(StackError::Io(_)) => ("stack_io", 3),
             Self::Stack(StackError::DockerMissing) => ("docker_missing", 9),
+            Self::Stack(StackError::DockerUnavailable) => ("docker_daemon_unavailable", 9),
+            Self::Stack(StackError::NeverStarted) => ("never_started", 7),
+            Self::Stack(StackError::ReleaseUnavailable) => ("release_unavailable", 9),
+            Self::Stack(StackError::NotACheckout(_)) => ("directory_not_empty", 8),
+            Self::Stack(StackError::ReleaseUpdate(code, _)) => (code, 9),
             Self::Stack(StackError::Compose(_) | StackError::Timeout(_)) => ("compose_failed", 9),
             Self::Stack(StackError::Refused(_)) => ("access_refused", 10),
             Self::Stack(StackError::RegistryUnavailable) => ("registry_unavailable", 9),
@@ -416,34 +453,92 @@ fn run(
                 ),
             }
         }
-        Command::Status => {
+        Command::Status { services } => {
             let result = stack::status(root, platform)?;
-            if !result.started {
+            if services {
+                let health = stack::health(root, platform)?;
+                let mut json = serde_json::to_value(&result).map_err(|_| StackError::Encode)?;
+                json["health"] = serde_json::to_value(&health).map_err(|_| StackError::Encode)?;
                 return write_result(
                     output,
-                    &result,
-                    format_args!("Not started yet; run `nabsctl up`.\nURL: {}", result.url),
+                    &json,
+                    format_args!(
+                        "{}\nServices: {} of {} ready\nFailed: {}",
+                        status_text(&result),
+                        health.ready,
+                        health.total,
+                        list(health.failed.iter()),
+                    ),
                 );
             }
-            let checkout = result
-                .checkout_release
-                .as_deref()
-                .map(|name| format!("\nThe platform checkout is at release {name}; run `nabsctl update` to install it."))
-                .unwrap_or_default();
+            write_result(output, &result, format_args!("{}", status_text(&result)))
+        }
+        Command::Start { wait_timeout } => {
+            let result = stack::start_again(root, platform, wait_timeout)?;
             write_result(
                 output,
                 &result,
-                format_args!(
-                    "{}Release: {}\nURL: {}\nProfiles: {}\nDiffer from the release: {}{}",
-                    expiring_certificates(&result.expiring_certificates),
-                    release_text(result.release.as_deref(), result.development_build),
-                    result.url,
-                    list(result.profiles.iter()),
-                    list(result.differs_from_release.iter()),
-                    checkout,
-                ),
+                format_args!("Not Another Business System is running at {}", result.url),
             )
         }
+        Command::Release { command } => match command {
+            ReleaseCommand::Fetch => {
+                let result = nabsctl::release::fetch(platform)?;
+                write_result(
+                    output,
+                    &result,
+                    format_args!(
+                        "Release {} is in {}{}",
+                        release_text(result.release.as_deref(), false),
+                        platform.display(),
+                        if result.action == "unchanged" {
+                            " already"
+                        } else {
+                            ""
+                        },
+                    ),
+                )
+            }
+            ReleaseCommand::Check => {
+                let result = nabsctl::agent::release_update::check(root, platform)?;
+                let notes: String = result
+                    .whats_new
+                    .iter()
+                    .flat_map(|notes| &notes.changes)
+                    .map(|change| format!("\n- {}: {}", change.group, change.text))
+                    .collect();
+                write_result(
+                    output,
+                    &result,
+                    format_args!(
+                        "Installed: {}\nNewest: {}{}",
+                        release_text(result.installed.as_deref(), false),
+                        result.latest,
+                        if result.update_available {
+                            format!("; install it with nabsctl release install{notes}")
+                        } else {
+                            String::new()
+                        },
+                    ),
+                )
+            }
+            ReleaseCommand::Install => {
+                let result = nabsctl::agent::release_update::install(root, platform)?;
+                write_result(
+                    output,
+                    &result,
+                    format_args!(
+                        "Release {} is {}",
+                        release_text(result.release.as_deref(), false),
+                        if result.state == "updated" {
+                            "installed; restart nabsctl agent if you use it"
+                        } else {
+                            "the newest and already installed"
+                        },
+                    ),
+                )
+            }
+        },
         Command::Update { wait_timeout } => {
             let result = stack::update(root, platform, wait_timeout)?;
             write_result(
@@ -820,7 +915,41 @@ fn run(
             &serde_json::json!({"version": VERSION}),
             format_args!("nabsctl {VERSION}"),
         ),
-        Command::Doctor => {
+        Command::Doctor {
+            new_installation: true,
+            port,
+        } => {
+            let report = nabsctl::requirements::check(port);
+            let mut lines: Vec<String> = report
+                .problems
+                .iter()
+                .map(|problem| {
+                    let kind = if problem.blocking {
+                        "MISSING"
+                    } else {
+                        "WARNING"
+                    };
+                    format!("{kind}: {}", problem.message)
+                })
+                .collect();
+            lines.extend(report.installations.iter().map(|installation| {
+                format!(
+                    "This host already has the installation {}{}",
+                    installation.project,
+                    installation
+                        .directory
+                        .as_ref()
+                        .map(|directory| format!(" in {}", directory.display()))
+                        .unwrap_or_default(),
+                )
+            }));
+            if report.ready {
+                lines.push("This host is ready for a new installation".to_owned());
+            }
+            write_result(output, &report, format_args!("{}", lines.join("\n")))?;
+            report.ready.then_some(()).ok_or(CliError::HostNotReady)
+        }
+        Command::Doctor { .. } => {
             DeploymentConfig::load(root)?;
             docker::probe_local()?;
             write_result(
@@ -934,6 +1063,30 @@ fn role_table(answer: &serde_json::Value) -> String {
         })
         .collect::<Vec<_>>()
         .join("\n")
+}
+
+fn status_text(result: &stack::StatusReport) -> String {
+    if !result.started {
+        return format!("Not started yet; run `nabsctl up`.\nURL: {}", result.url);
+    }
+    let checkout = result
+        .checkout_release
+        .as_deref()
+        .map(|name| {
+            format!(
+                "\nThe platform checkout is at release {name}; run `nabsctl update` to install it."
+            )
+        })
+        .unwrap_or_default();
+    format!(
+        "{}Release: {}\nURL: {}\nProfiles: {}\nDiffer from the release: {}{}",
+        expiring_certificates(&result.expiring_certificates),
+        release_text(result.release.as_deref(), result.development_build),
+        result.url,
+        list(result.profiles.iter()),
+        list(result.differs_from_release.iter()),
+        checkout,
+    )
 }
 
 fn release_text(release: Option<&str>, development_build: bool) -> &str {

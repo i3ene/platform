@@ -9,6 +9,9 @@ use std::{
 
 use serde::Serialize;
 
+use crate::stack::StackError;
+
+const REPOSITORY: &str = "https://github.com/notbs-org/platform";
 const MATCH: &str = "[0-9][0-9][0-9][0-9].[0-9]*.[0-9]*.[0-9]*";
 /// Release notes the agent reports at most.
 const MAX_NOTES: usize = 20;
@@ -103,6 +106,74 @@ pub fn fetch_latest(platform: &Path) -> Option<String> {
         ],
     )?;
     described(platform, "FETCH_HEAD")
+}
+
+/// What `nabsctl release fetch` did.
+#[derive(Debug, PartialEq, Eq, Serialize)]
+pub struct Fetched {
+    pub action: &'static str,
+    pub release: Option<String>,
+}
+
+/// Put the newest platform release into the new directory `platform`. An existing platform
+/// checkout stays as it is: `nabsctl release install` brings that to a newer release.
+pub fn fetch(platform: &Path) -> Result<Fetched, StackError> {
+    fetch_from(REPOSITORY, platform)
+}
+
+fn fetch_from(repository: &str, platform: &Path) -> Result<Fetched, StackError> {
+    if ["compose.yaml", "images.lock"]
+        .iter()
+        .all(|name| platform.join(name).is_file())
+    {
+        return Ok(Fetched {
+            action: "unchanged",
+            release: checkout(platform),
+        });
+    }
+    if platform
+        .read_dir()
+        .map_or(platform.exists(), |mut entries| entries.next().is_some())
+    {
+        return Err(StackError::NotACheckout(platform.display().to_string()));
+    }
+    let platform = std::path::absolute(platform)?;
+    let parent = platform
+        .parent()
+        .ok_or_else(|| StackError::NotACheckout(platform.display().to_string()))?;
+    std::fs::create_dir_all(parent)?;
+    // An interrupted download leaves nothing behind at the final place.
+    let pending = tempfile::Builder::new()
+        .prefix(".nabs-platform-")
+        .tempdir_in(parent)?;
+    let target = pending.path().join("platform");
+    let cloned = Command::new("git")
+        .args(["clone", "--quiet", "--branch", "main", "--", repository])
+        .arg(&target)
+        .env("GIT_TERMINAL_PROMPT", "0")
+        .stdin(Stdio::null())
+        .stderr(Stdio::inherit())
+        .status()
+        .is_ok_and(|status| status.success());
+    let release = cloned
+        .then(|| described(&target, "HEAD"))
+        .flatten()
+        .ok_or(StackError::ReleaseUnavailable)?;
+    git(
+        &target,
+        &[
+            "reset",
+            "--quiet",
+            "--hard",
+            &format!("refs/tags/{release}"),
+        ],
+    )
+    .ok_or(StackError::ReleaseUnavailable)?;
+    std::fs::rename(&target, &platform)?;
+    Ok(Fetched {
+        action: "fetched",
+        release: Some(release),
+    })
 }
 
 /// images.lock as the named release pinned it.
@@ -222,6 +293,61 @@ mod tests {
                 },
             ]
         );
+    }
+
+    #[test]
+    fn fetching_takes_the_newest_release_and_never_replaces_a_directory() {
+        let dir = tempfile::tempdir().unwrap();
+        let origin = dir.path().join("origin");
+        std::fs::create_dir(&origin).unwrap();
+        let run = |args: &[&str]| {
+            let status = Command::new("git")
+                .arg("-C")
+                .arg(&origin)
+                .args(["-c", "user.name=Test", "-c", "user.email=test@example.com"])
+                .args(args)
+                .stdout(Stdio::null())
+                .status()
+                .unwrap();
+            assert!(status.success(), "{args:?}");
+        };
+        run(&["init", "--quiet", "--initial-branch=main"]);
+        std::fs::write(origin.join("compose.yaml"), "").unwrap();
+        std::fs::write(origin.join("images.lock"), "ui=one\n").unwrap();
+        run(&["add", "."]);
+        run(&["commit", "--quiet", "-m", "first"]);
+        run(&["tag", "-a", "2026.12.15.1", "-m", "Release"]);
+        std::fs::write(origin.join("images.lock"), "ui=unreleased\n").unwrap();
+        run(&["commit", "--quiet", "-am", "next"]);
+
+        let origin = origin.to_str().unwrap();
+        let platform = dir.path().join("shop/nabs");
+        let fetched = fetch_from(origin, &platform).unwrap();
+        assert_eq!(fetched.action, "fetched");
+        assert_eq!(fetched.release.as_deref(), Some("2026.12.15.1"));
+        assert_eq!(
+            std::fs::read_to_string(platform.join("images.lock")).unwrap(),
+            "ui=one\n"
+        );
+        assert_eq!(fetch_from(origin, &platform).unwrap().action, "unchanged");
+        // The same checkout later finds and applies newer releases.
+        assert_eq!(fetch_latest(&platform).as_deref(), Some("2026.12.15.1"));
+
+        let photos = dir.path().join("photos");
+        std::fs::create_dir(&photos).unwrap();
+        std::fs::write(photos.join("one.jpg"), "").unwrap();
+        assert!(matches!(
+            fetch_from(origin, &photos),
+            Err(StackError::NotACheckout(_))
+        ));
+        assert!(photos.join("one.jpg").is_file());
+
+        let missing = dir.path().join("missing");
+        assert!(matches!(
+            fetch_from("/nonexistent/repository", &missing),
+            Err(StackError::ReleaseUnavailable)
+        ));
+        assert!(!missing.exists());
     }
 
     #[test]

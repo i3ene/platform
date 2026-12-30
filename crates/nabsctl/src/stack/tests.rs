@@ -731,3 +731,33 @@ fn update_renames_the_model_routes_once() {
     assert_eq!(mode(&provider), 0o600);
     assert!(generate::rename_routes(&files).unwrap().is_empty());
 }
+
+#[test]
+fn the_condition_follows_the_containers() {
+    let report = |listing: &str| condition(listing);
+    assert_eq!(report("").condition, Condition::Stopped);
+    // Stopped services end with an error status; that is no failure.
+    let stopped = report("ui\ta\tExited (143) 2 hours ago\nmongo\tb\tExited (0) 2 hours ago\n");
+    assert_eq!(
+        (stopped.condition, stopped.failed.len()),
+        (Condition::Stopped, 0)
+    );
+    let jobs = "mongo-init\ta\tExited (0) 1 hour ago\nui\tb\tUp 1 hour (healthy)\nsales-relay\tc\tUp 1 hour\n";
+    let running = report(jobs);
+    assert_eq!(
+        (running.condition, running.ready, running.total),
+        (Condition::Running, 3, 3)
+    );
+    let starting = report(&format!(
+        "{jobs}sales\td\tUp 3 seconds (health: starting)\nregistry\te\tCreated\n"
+    ));
+    assert_eq!(
+        (starting.condition, starting.ready, starting.total),
+        (Condition::Starting, 3, 5)
+    );
+    let degraded = report(&format!(
+        "{jobs}sales\td\tUp 1 hour (unhealthy)\nnats\te\tRestarting (1) 2 seconds ago\nkeycloak\tf\tExited (1) 1 minute ago\n"
+    ));
+    assert_eq!(degraded.condition, Condition::Degraded);
+    assert_eq!(degraded.failed, ["keycloak", "nats", "sales"]);
+}
