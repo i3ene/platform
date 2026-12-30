@@ -1,0 +1,48 @@
+name: Launcher
+# Tests and builds the desktop launcher on Windows; Platform CI covers it on Linux.
+on:
+  pull_request:
+    paths: [crates/nabs-launcher/**, Cargo.toml, Cargo.lock, rust-toolchain.toml, .github/workflows/launcher.yml]
+  push:
+    branches: [main]
+    paths: [crates/nabs-launcher/**, Cargo.toml, Cargo.lock, rust-toolchain.toml, .github/workflows/launcher.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: launcher-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  windows:
+    runs-on: windows-2025
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - run: rustup show
+      - run: cargo clippy --locked -p nabs-launcher --all-targets -- -D warnings
+      - run: cargo test --locked -p nabs-launcher
+      - run: cargo build --locked --release -p nabs-launcher
+      # The program itself opens its window; tests of the pages run without one.
+      - name: Start the launcher and take a picture
+        shell: pwsh
+        run: |
+          $launcher = Start-Process target/release/nabs-launcher.exe -PassThru
+          Start-Sleep -Seconds 15
+          if ($launcher.HasExited) { throw "the launcher ended with $($launcher.ExitCode)" }
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          $screen = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+          $picture = New-Object System.Drawing.Bitmap $screen.Width, $screen.Height
+          [System.Drawing.Graphics]::FromImage($picture).CopyFromScreen(0, 0, 0, 0, $picture.Size)
+          $picture.Save("$PWD/windows.png")
+          $launcher.Refresh()
+          if ($launcher.MainWindowTitle -ne 'Not Another Business System') { throw 'no window' }
+          Stop-Process $launcher
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: nabs-launcher-windows-x64
+          path: |
+            target/release/nabs-launcher.exe
+            windows.png
