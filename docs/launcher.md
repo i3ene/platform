@@ -2,11 +2,36 @@
 
 `nabs-launcher` opens Not Another Business System like any other program: it remembers the server
 of the company and opens it in the browser with one click. The application itself keeps running in
-the browser. The launcher needs no Docker and no administrator rights, stores no passwords
+the browser. To connect, the launcher needs no Docker and no administrator rights, stores no passwords
 and sends no usage data.
 
 On the first start it offers three choices: install a new server, connect to an existing
 server, or try the [demo](https://demo.notbs.org). It speaks English and German.
+
+## Install a server
+
+The server runs on Linux on an Intel or AMD processor (x86-64) with Docker Engine 24, Compose 2.22 and Git; 8 GB of
+memory and 20 GB of free disk space are recommended. The wizard
+
+1. checks the computer and says what to do when something is missing. It installs and changes
+   nothing on the system itself and never asks for the administrator password;
+2. asks who will use the server: only this computer (the default) or also other computers in the
+   network. Name, port and folder (`~/nabs`) are under the advanced settings and cannot be changed
+   later without a new installation;
+3. installs the newest release and checks that it answers. If this is interrupted, start the
+   launcher again and choose **Continue the installation**.
+
+Afterwards the launcher shows how to sign in for the first time and the security code
+for other computers. They find the server by its name only if your network knows it: enter it in
+the router or in the computers' hosts files.
+
+**Manage the server** starts, stops, backs up and updates it. Everything there is done by
+[`nabsctl`](operations.md), which you can use at any time on the same folder, for instance to
+restore a backup. The launcher downloads it from this repository's releases, checks its SHA-256
+and afterwards uses the one that updates keep in `.nabs/stack/bin`. An installation made with
+`nabsctl` alone can be managed too: choose **Install a new server**, which finds it.
+
+Closing the launcher does not stop an operation that is running, and only one can run at a time.
 
 ## Connect
 
@@ -16,7 +41,8 @@ System answers there under a certificate for exactly this address.
 A server installed by `nabsctl` has a certificate from its own local authority
 (`.nabs/stack/tls/ca.pem`), which no computer knows at first. The launcher then shows a **security code**,
 the start of that certificate's SHA-256 fingerprint, and connects only after you confirmed that it
-matches the code on the server. There you can read it with
+matches the code on the server. There the launcher shows it under **Manage the server**; without
+the launcher you can read it with
 
 ```sh
 openssl x509 -in .nabs/stack/tls/ca.pem -outform DER | sha256sum | cut -c1-20
@@ -30,10 +56,14 @@ After `nabsctl renew-certificates` the code is different and the launcher asks a
 ## Files
 
 Settings and compared certificates are in `~/.config/nabs-launcher` (Linux) or
-`%APPDATA%\nabs-launcher\config` (Windows). Delete that folder to forget everything; servers and their
+`%APPDATA%\nabs-launcher\config` (Windows); the downloaded `nabsctl` and the messages of the last
+operation in `~/.local/share/nabs-launcher`. Delete these folders to forget everything; servers and their
 data stay untouched.
 
 ## Build
 
 `cargo build --release -p nabs-launcher`. On Linux the program needs OpenGL and, under X11, `libxkbcommon-x11`, which
 desktop distributions bring along.
+
+To try the server pages with your own `nabsctl`, start the launcher with
+`NABS_LAUNCHER_NABSCTL=/path/to/nabsctl`.

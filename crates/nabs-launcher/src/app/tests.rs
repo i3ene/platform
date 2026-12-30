@@ -22,6 +22,7 @@ impl Network for FakeNetwork {
         &self,
         address: &Address,
         certificate: Option<&Certificate>,
+        _: bool,
     ) -> Result<Found, NetworkError> {
         let found = Found {
             release: None,
@@ -62,6 +63,14 @@ impl Desktop for FakeDesktop {
         Ok(())
     }
 
+    fn open_directory(&self, path: &Path) -> io::Result<()> {
+        self.opened
+            .lock()
+            .unwrap()
+            .push(path.to_str().unwrap().into());
+        Ok(())
+    }
+
     fn create_shortcut(&self) -> io::Result<()> {
         Ok(())
     }
@@ -76,6 +85,9 @@ struct Computer {
     settings: tempfile::TempDir,
     network: Arc<FakeNetwork>,
     desktop: Arc<FakeDesktop>,
+    /// The launcher's own files and, for the server's pages, the nabsctl it uses.
+    workshop: tempfile::TempDir,
+    nabsctl: Option<std::path::PathBuf>,
 }
 
 impl Computer {
@@ -84,6 +96,8 @@ impl Computer {
             settings: tempfile::tempdir().unwrap(),
             network: Arc::new(network),
             desktop: Arc::default(),
+            workshop: tempfile::tempdir().unwrap(),
+            nabsctl: None,
         }
     }
 
@@ -91,10 +105,21 @@ impl Computer {
     fn start(&self, language: Language) -> Harness<'static, App> {
         let store = Store::at(self.settings.path());
         let (network, desktop) = (self.network.clone(), self.desktop.clone());
+        let workshop = Workshop::at(self.workshop.path(), self.nabsctl.clone());
         Harness::builder()
-            .with_size([640.0, 1000.0])
+            .with_size([640.0, 1600.0])
             .build_eframe(move |context| {
-                App::new(&context.egui_ctx, store, network, desktop, language)
+                let mut app = App::new(
+                    &context.egui_ctx,
+                    store,
+                    network,
+                    desktop,
+                    workshop,
+                    language,
+                );
+                // Containers run the tests as root.
+                app.root = false;
+                app
             })
     }
 }
@@ -314,4 +339,372 @@ fn several_servers_with_one_default() {
     assert_eq!(window.state().config.servers.len(), 2);
     click(&mut window, "Remove");
     assert_eq!(window.state().config.servers.len(), 1);
+}
+
+/// The pages for the server on this computer, with a script in place of nabsctl.
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+mod server_pages {
+    use std::{fs, os::unix::fs::PermissionsExt, path::PathBuf};
+
+    use super::*;
+
+    /// Answers like nabsctl, remembers what it was asked to change in `calls`, and does what
+    /// the files `doctor.json`, `status.json`, `release.json` and `fail-COMMAND` say.
+    const NABSCTL: &str = r#"#!/bin/sh
+here=$(dirname "$0")
+platform=$6
+shift 6
+case "$1 $2" in
+  "doctor "*) cat "$here/doctor.json"; exit 0 ;;
+  "status "*) cat "$here/status.json"; exit 0 ;;
+  "release check") cat "$here/release.json"; exit 0 ;;
+esac
+echo "$*" >> "$here/calls"
+if [ -f "$here/fail-$1" ]; then
+  echo "pulling images, password first-password" >&2
+  cat "$here/fail-$1" >&2
+  exit 9
+fi
+case "$1 $2" in
+  "init "*)
+    mkdir -p "$platform/.nabs/stack/tls"
+    echo first-password > "$platform/.nabs/stack/admin-password"
+    cp "$here/ca.pem" "$platform/.nabs/stack/tls/ca.pem" ;;
+  "backup create")
+    mkdir -p "$platform/.nabs/backups/20261230T100000Z"
+    echo '{}' > "$platform/.nabs/backups/20261230T100000Z/backup.json" ;;
+esac
+echo '{}'
+"#;
+    const STATUS: &str = r#"{"url":"https://nabs.localhost","release":"2026.12.30.1","maintenance":false,"last_backup_at":null,"health":{"condition":"CONDITION","ready":30,"total":31,"failed":["sales"]}}"#;
+
+    struct Host {
+        computer: Computer,
+        dir: tempfile::TempDir,
+    }
+
+    impl Host {
+        fn new() -> Self {
+            let dir = tempfile::tempdir().unwrap();
+            let program = dir.path().join("nabsctl");
+            fs::write(&program, NABSCTL).unwrap();
+            fs::set_permissions(&program, fs::Permissions::from_mode(0o755)).unwrap();
+            let ca = b"synthetic authority";
+            fs::write(
+                dir.path().join("ca.pem"),
+                "-----BEGIN CERTIFICATE-----\nc3ludGhldGljIGF1dGhvcml0eQ==\n-----END CERTIFICATE-----\n",
+            )
+            .unwrap();
+            let mut computer = Computer::new(FakeNetwork {
+                private: vec![("nabs.localhost", ca)],
+                ..FakeNetwork::default()
+            });
+            computer.nabsctl = Some(program);
+            let host = Self { computer, dir };
+            host.doctor("");
+            host.condition("running");
+            host
+        }
+
+        fn write(&self, name: &str, text: &str) {
+            // Replaced at once: the launcher may be reading it.
+            let pending = self.dir.path().join("pending");
+            fs::write(&pending, text).unwrap();
+            fs::rename(pending, self.dir.path().join(name)).unwrap();
+        }
+
+        fn doctor(&self, problems: &str) {
+            self.write(
+                "doctor.json",
+                &format!(r#"{{"ready":true,"problems":[{problems}],"installations":[]}}"#),
+            );
+        }
+
+        fn condition(&self, condition: &str) {
+            self.write("status.json", &STATUS.replace("CONDITION", condition));
+        }
+
+        fn calls(&self) -> Vec<String> {
+            fs::read_to_string(self.dir.path().join("calls"))
+                .unwrap_or_default()
+                .lines()
+                .map(str::to_owned)
+                .collect()
+        }
+
+        fn platform(&self) -> PathBuf {
+            self.dir.path().join("shop/nabs")
+        }
+
+        /// Go through the wizard to the installation.
+        fn install(&self) -> Harness<'static, App> {
+            let mut window = self.computer.start(Language::English);
+            window.run_steps(2);
+            click(&mut window, "Install a new server");
+            wait_for(&mut window, "This computer is ready");
+            click(&mut window, "Continue");
+            click(&mut window, "Advanced settings");
+            window.run_steps(30);
+            replace(&mut window, "Folder", self.platform().to_str().unwrap());
+            click(&mut window, "Install now");
+            window
+        }
+    }
+
+    fn replace(window: &mut Harness<'_, App>, label: &str, text: &str) {
+        control(window, label).focus();
+        window.run_steps(2);
+        window.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::A);
+        window.run_steps(2);
+        control(window, label).type_text(text);
+        window.run_steps(2);
+    }
+
+    /// Wait until the server's page can take the next order.
+    fn finished(window: &mut Harness<'_, App>) {
+        for _ in 0..500 {
+            window.run_steps(2);
+            if window.state().is_idle() {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        panic!("the operation did not end");
+    }
+
+    fn shows(window: &Harness<'_, App>, text: &str) -> bool {
+        window.query_all_by_label_contains(text).next().is_some()
+    }
+
+    #[test]
+    fn a_server_is_installed_and_explains_the_first_sign_in() {
+        let host = Host::new();
+        let mut window = host.install();
+        wait_for(&mut window, "Not Another Business System is installed");
+        assert_eq!(
+            host.calls(),
+            [
+                "release fetch",
+                // Without a choice, only this computer gets access.
+                "init --host nabs.localhost --port 443 --listen 127.0.0.1",
+                "up --profile all --wait-timeout 1200",
+            ]
+        );
+        finished(&mut window);
+        assert!(!shows(&window, "first-password"));
+        click(&mut window, "Show the password");
+        assert!(shows(&window, "first-password"));
+        click(&mut window, "Done, hide this");
+        assert!(!shows(&window, "first-password"));
+        assert!(shows(&window, "Only this computer can open the server"));
+
+        // The next start shows the server like any other, with its page one click away.
+        let mut window = host.computer.start(Language::English);
+        wait_for(&mut window, "Ready");
+        click(&mut window, "Manage the server");
+        wait_for(&mut window, "Running, all services are ready");
+        assert!(!shows(&window, "Sign in for the first time"));
+    }
+
+    #[test]
+    fn access_from_the_network_is_the_persons_choice() {
+        let host = Host::new();
+        let mut window = host.computer.start(Language::English);
+        window.run_steps(2);
+        click(&mut window, "Install a new server");
+        wait_for(&mut window, "This computer is ready");
+        click(&mut window, "Continue");
+        click(&mut window, "This and other computers in the network");
+        click(&mut window, "Advanced settings");
+        window.run_steps(30);
+        replace(&mut window, "Name in the network", "nabs.localhost");
+        replace(&mut window, "Port", "0");
+        replace(&mut window, "Folder", host.platform().to_str().unwrap());
+        click(&mut window, "Install now");
+        assert!(shows(&window, "from 1 to 65535"));
+        assert!(host.calls().is_empty());
+        replace(&mut window, "Port", "443");
+        click(&mut window, "Install now");
+        wait_for(&mut window, "Not Another Business System is installed");
+        assert_eq!(
+            host.calls()[1],
+            "init --host nabs.localhost --port 443 --listen 0.0.0.0"
+        );
+        let code = Certificate::new(b"synthetic authority".to_vec()).security_code();
+        wait_for(&mut window, &code);
+    }
+
+    #[test]
+    fn missing_requirements_stop_the_wizard_with_a_way_out() {
+        let host = Host::new();
+        host.doctor(
+            r#"{"code":"docker_missing","message":"","blocking":true},
+               {"code":"docker_permission","message":"","blocking":true},
+               {"code":"port_in_use","message":"","blocking":true,"port":443},
+               {"code":"low_memory","message":"","blocking":false}"#,
+        );
+        let mut window = host.computer.start(Language::English);
+        window.run_steps(2);
+        click(&mut window, "Install a new server");
+        wait_for(&mut window, "Docker is missing");
+        assert!(shows(&window, "usermod -aG docker"));
+        assert!(shows(&window, "less than 8 GB"));
+        assert!(!shows(&window, "Continue"));
+
+        // The person installed Docker; a taken port is no obstacle, another one is suggested.
+        host.doctor(r#"{"code":"port_in_use","message":"","blocking":true,"port":443}"#);
+        click(&mut window, "Check again");
+        wait_for(&mut window, "This computer is ready");
+        assert!(shows(&window, "already uses port 443"));
+        click(&mut window, "Continue");
+        assert_eq!(window.state().wizard_port(), "8443");
+        assert!(host.calls().is_empty());
+    }
+
+    #[test]
+    fn an_interrupted_installation_goes_on_without_replacing_anything() {
+        let host = Host::new();
+        host.write(
+            "fail-up",
+            r#"{"code":"compose_failed","message":"docker compose up failed"}"#,
+        );
+        let mut window = host.install();
+        wait_for(&mut window, "The installation stopped");
+        assert!(shows(&window, "Some services did not start"));
+        click(&mut window, "Technical details");
+        window.run_steps(30);
+        assert!(shows(&window, "pulling images"));
+        assert!(!shows(&window, "first-password"), "details show no secret");
+        let settings = host.computer.settings.path().join("config.json");
+        assert!(
+            !fs::read_to_string(&settings)
+                .unwrap()
+                .contains("first-password")
+        );
+
+        // The launcher starts again later and goes on with the same settings. The services
+        // that did start hold the ports.
+        fs::remove_file(host.dir.path().join("fail-up")).unwrap();
+        host.write(
+            "doctor.json",
+            &format!(
+                r#"{{"problems":[
+                    {{"code":"port_in_use","message":"","blocking":true,"port":443}},
+                    {{"code":"port_in_use","message":"","blocking":true,"port":8444}}
+                ],"installations":[{{"directory":{:?}}}]}}"#,
+                host.platform()
+            ),
+        );
+        let mut window = host.computer.start(Language::English);
+        window.run_steps(2);
+        click(&mut window, "Continue the installation");
+        wait_for(&mut window, "This computer is ready");
+        assert!(!shows(&window, "already"));
+        click(&mut window, "Continue");
+        wait_for(&mut window, "Not Another Business System is installed");
+        let calls = host.calls();
+        assert_eq!(calls[..3], calls[3..]);
+        assert!(!fs::read_to_string(&settings).unwrap().contains("pending"));
+    }
+
+    #[test]
+    fn an_existing_installation_is_managed_and_not_replaced() {
+        let host = Host::new();
+        let platform = host.platform();
+        fs::create_dir_all(platform.join(".nabs/stack/tls")).unwrap();
+        fs::copy(
+            host.dir.path().join("ca.pem"),
+            platform.join(".nabs/stack/tls/ca.pem"),
+        )
+        .unwrap();
+        host.write(
+            "doctor.json",
+            &format!(
+                r#"{{"problems":[],"installations":[{{"directory":{platform:?}}},{{"directory":null}}]}}"#
+            ),
+        );
+        let mut window = host.computer.start(Language::English);
+        window.run_steps(2);
+        click(&mut window, "Install a new server");
+        wait_for(&mut window, "is already installed on this computer");
+        assert!(shows(&window, "The launcher does not touch it"));
+        click(&mut window, "Manage it here");
+        wait_for(&mut window, "Running, all services are ready");
+        assert!(host.calls().is_empty());
+    }
+
+    #[test]
+    fn the_server_stops_starts_backs_up_and_updates_after_a_question() {
+        let host = Host::new();
+        let mut window = host.install();
+        wait_for(&mut window, "Running, all services are ready");
+        let before = host.calls().len();
+
+        click(&mut window, "Stop");
+        assert!(shows(&window, "Stop the server?"));
+        click(&mut window, "Cancel");
+        assert_eq!(host.calls().len(), before);
+        click(&mut window, "Stop");
+        host.condition("stopped");
+        click(&mut window, "Stop");
+        wait_for(&mut window, "Stopped");
+        host.condition("running");
+        click(&mut window, "Start");
+        finished(&mut window);
+        click(&mut window, "Restart");
+        click(&mut window, "Restart");
+        finished(&mut window);
+
+        click(&mut window, "Back up now");
+        click(&mut window, "Back up now");
+        wait_for(&mut window, "The backup is complete");
+        click(&mut window, "Check the last backup");
+        wait_for(&mut window, "complete and unchanged");
+        click(&mut window, "Open the backups");
+        assert!(host.computer.desktop.opened.lock().unwrap()[0].ends_with("nabs/.nabs/backups"));
+
+        host.write(
+            "release.json",
+            r#"{"latest":"2026.12.31.1","update_available":true,"whats_new":[{"changes":[{"text":"Orders open faster."}]}]}"#,
+        );
+        click(&mut window, "Look for updates");
+        wait_for(&mut window, "Install version 2026.12.31.1?");
+        host.write(
+            "fail-release",
+            r#"{"code":"update_rolled_back","message":"the previous one runs again"}"#,
+        );
+        click(&mut window, "Install the update");
+        assert!(shows(&window, "first makes a backup"));
+        click(&mut window, "Install the update");
+        wait_for(&mut window, "the previous one runs again. Nothing is lost");
+        click(&mut window, "Details for support");
+        assert!(shows(&window, "update_rolled_back"));
+        assert!(!shows(&window, "first-password"));
+
+        let bundle = host.platform().join(".nabs/backups/20261230T100000Z");
+        assert_eq!(
+            host.calls()[before..],
+            [
+                "down",
+                "start",
+                "down",
+                "start",
+                "backup create",
+                &format!("backup verify {}", bundle.display()),
+                "release install",
+            ]
+        );
+    }
+
+    #[test]
+    fn root_installs_nothing() {
+        let host = Host::new();
+        let mut window = host.computer.start(Language::English);
+        window.state_mut().root = true;
+        window.run_steps(2);
+        click(&mut window, "Install a new server");
+        window.run_steps(5);
+        assert!(shows(&window, "not as administrator"));
+        assert!(!shows(&window, "Continue"));
+    }
 }

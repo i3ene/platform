@@ -3,9 +3,11 @@
 //! (which waits for health). On failure the previous checkout and images come back.
 
 use std::{
+    cell::Cell,
     fs,
     path::{Path, PathBuf},
     process::{Command, Stdio},
+    sync::{Arc, Mutex},
     time::Duration,
 };
 
@@ -19,7 +21,7 @@ use crate::{
     docker::free_bytes,
     release,
     stack::{
-        self, IMAGES, Selection, Stack,
+        self, IMAGES, Selection, Stack, StackError,
         maintenance::{Step, Update},
     },
 };
@@ -44,6 +46,89 @@ pub(super) struct Plan {
     configuration_changed: bool,
     /// nabsctl itself changes.
     nabsctl_changed: bool,
+}
+
+/// What `nabsctl release install` did.
+#[derive(Debug, Serialize)]
+pub struct Installed {
+    pub state: &'static str,
+    pub release: Option<String>,
+}
+
+/// The newest release and what it brings, for `nabsctl release check`.
+#[derive(Debug, Serialize)]
+pub struct Available {
+    pub installed: Option<String>,
+    pub latest: String,
+    pub update_available: bool,
+    pub whats_new: Vec<release::Notes>,
+}
+
+/// Look for a newer release; changes nothing but the checkout's knowledge of the releases.
+pub fn check(root: &Path, platform: &Path) -> Result<Available, StackError> {
+    let stack = Stack::open(root, platform)?;
+    let installed = stack.selection()?.release;
+    let latest = release::fetch_latest(&stack.platform).ok_or(StackError::ReleaseUnavailable)?;
+    let update_available = release::newer(&latest, installed.as_deref());
+    Ok(Available {
+        whats_new: if update_available {
+            release::notes(&stack.platform, installed.as_deref(), Some(&latest))
+                .into_iter()
+                .filter(|notes| Some(&notes.release) != installed.as_ref())
+                .collect()
+        } else {
+            Vec::new()
+        },
+        installed,
+        latest,
+        update_available,
+    })
+}
+
+/// The update that the admin panel offers, started by the operator on the host: the same
+/// fixed sequence with backup and rollback. The administrator stands for it in the history.
+pub fn install(root: &Path, platform: &Path) -> Result<Installed, StackError> {
+    let available = check(root, platform)?;
+    if !available.update_available {
+        return Ok(Installed {
+            state: "current",
+            release: available.installed,
+        });
+    }
+    let stack = Stack::open(root, platform)?;
+    let agent = Agent {
+        root: root.to_path_buf(),
+        platform: stack.platform.clone(),
+        latest: Arc::new(Mutex::new(Some(available.latest.clone()))),
+        restart: Cell::new(false),
+    };
+    let failed = |code, message| Err(StackError::ReleaseUpdate(code, message));
+    match agent.update_release(
+        stack.administrator(),
+        stack.deployment_id,
+        &available.latest,
+    ) {
+        Reason::UpdateVerified => Ok(Installed {
+            state: "updated",
+            release: Some(available.latest),
+        }),
+        Reason::InsufficientSpace => failed(
+            "insufficient_space",
+            "too little free disk space for the backup and the new images; nothing was changed",
+        ),
+        Reason::RolledBack => failed(
+            "update_rolled_back",
+            "the new release did not start; the previous one runs again",
+        ),
+        Reason::RecoveryRequired => failed(
+            "recovery_required",
+            "the update failed and the previous release did not start either; check nabsctl status and the backup",
+        ),
+        _ => failed(
+            "update_not_started",
+            "the update stopped during preparation: another operation is running, the backup failed or the platform checkout has local changes",
+        ),
+    }
 }
 
 impl Agent {
@@ -176,6 +261,11 @@ impl Agent {
             return Reason::HostUnavailable;
         };
         let previous = previous.trim().to_owned();
+        // The download may replace the file this process was started from, so keep a copy of
+        // it for the way back.
+        let Some(own) = keep_running_nabsctl(&stack.dir) else {
+            return Reason::HostUnavailable;
+        };
         // Nothing has changed if the checkout cannot fast-forward (local commits or edits).
         if git(
             platform,
@@ -197,9 +287,8 @@ impl Agent {
             return Reason::UpdateVerified;
         }
         hold.rollback();
-        let current = std::env::current_exe().ok();
         let restored = git(platform, &["reset", "--keep", "--quiet", &previous]).is_some()
-            && current.is_some_and(|nabsctl| nabsctl_update(&nabsctl, &self.root, platform));
+            && nabsctl_update(&own, &self.root, platform);
         if restored {
             Reason::RolledBack
         } else {
@@ -233,6 +322,16 @@ fn git(platform: &Path, args: &[&str]) -> Option<String> {
         .success()
         .then(|| String::from_utf8(output.stdout).ok())
         .flatten()
+}
+
+fn keep_running_nabsctl(dir: &Path) -> Option<PathBuf> {
+    let bin = dir.join("bin");
+    fs::create_dir_all(&bin).ok()?;
+    let copy = bin.join("nabsctl.previous");
+    // Not through the open file of an earlier copy, which could still run.
+    let _ = fs::remove_file(&copy);
+    fs::copy(std::env::current_exe().ok()?, &copy).ok()?;
+    Some(copy)
 }
 
 /// The nabsctl published with platform main, checked against its published SHA-256.

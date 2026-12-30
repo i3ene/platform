@@ -2046,13 +2046,14 @@ dependencies = [
  "sys-locale",
  "tempfile",
  "thiserror 2.0.21",
+ "time",
  "ureq",
  "winresource",
 ]
 
 [[package]]
 name = "nabsctl"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "clap",
  "getrandom 0.4.3",

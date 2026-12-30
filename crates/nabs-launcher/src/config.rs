@@ -9,7 +9,7 @@ use std::{
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
-use crate::{address::Address, certificate::Certificate, texts::Language};
+use crate::{address::Address, certificate::Certificate, server::Settings, texts::Language};
 
 const FILE: &str = "config.json";
 const CERTIFICATES: &str = "certificates";
@@ -46,6 +46,24 @@ pub struct Config {
     /// The server that opens with one click; always one of `servers`.
     #[serde(with = "optional_address_text")]
     pub default: Option<Address>,
+    /// The server installed on this computer.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub local: Option<LocalServer>,
+    /// An installation that has begun and not ended, with its settings to go on.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub pending: Option<Settings>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LocalServer {
+    pub directory: PathBuf,
+    #[serde(with = "address_text")]
+    pub address: Address,
+    /// Other computers can reach it.
+    pub network: bool,
+    /// Show how to sign in the first time until the person says it is done.
+    #[serde(default)]
+    pub first_sign_in: bool,
 }
 
 impl Config {
@@ -69,6 +87,12 @@ impl Config {
         if self.default.as_ref() == Some(address) {
             self.default = self.servers.first().map(|server| server.address.clone());
         }
+    }
+
+    pub fn is_local(&self, address: &Address) -> bool {
+        self.local
+            .as_ref()
+            .is_some_and(|local| local.address == *address)
     }
 
     pub fn default_server(&self) -> Option<&Server> {

@@ -9,6 +9,16 @@ Documentation-only changes do not require a bump. Existing compatibility and
 release approvals still apply; a version bump does not create a tag or publish
 an artifact. See the [component versioning decision][policy].
 
+## 0.8.0
+
+- Add what the desktop launcher needs, also useful by hand: `doctor --new-installation`
+  (is this host ready, which installations has it), `release fetch|check|install` (the
+  admin panel's update with backup and rollback, started on the host), `start` (as the last
+  `up` left it) and `status --services`. `status` also reports the last backup and
+  maintenance.
+- A release update that fails returns to the previous `nabsctl` also when the running one
+  was the managed `stack/bin/nabsctl`, which the update had replaced.
+
 ## 0.7.0
 
 - Rename the product to NABS: the CLI is `nabsctl` (release `nabsctl-latest`), the

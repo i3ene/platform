@@ -273,3 +273,43 @@ fn reset_works_only_on_deployments_created_disposable() {
     let error: Value = serde_json::from_str(&last[last.find('{').unwrap()..]).unwrap();
     assert_eq!(error["code"], "reset_refused");
 }
+
+#[test]
+fn a_host_is_checked_without_a_deployment_and_nothing_is_created() {
+    let (parent, root) = target();
+    let port = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let taken = port.local_addr().unwrap().port().to_string();
+    let output = cli(&root)
+        .args(["doctor", "--new-installation", "--port", &taken])
+        .env("PATH", parent.path())
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(9));
+    let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(report["ready"], false);
+    let codes: Vec<_> = report["problems"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|problem| problem["code"].as_str().unwrap())
+        .collect();
+    for code in ["docker_missing", "git_missing", "port_in_use"] {
+        assert!(codes.contains(&code), "{codes:?}");
+    }
+    assert!(!root.exists());
+    // Without the flag, doctor still checks an existing deployment.
+    failure(run(&root, &["doctor"]), 7, "not_initialized");
+}
+
+#[test]
+fn a_stack_that_never_ran_cannot_be_started_again() {
+    let (_parent, root) = target();
+    result(run(&root, &["init"]));
+    let platform = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
+    let run = |command| run(&root, &["--platform-dir", platform, command]);
+    failure(run("start"), 7, "never_started");
+    let status = result(run("status"));
+    assert_eq!(status["started"], false);
+    assert_eq!(status["maintenance"], false);
+    assert_eq!(status["last_backup_at"], Value::Null);
+}

@@ -5,7 +5,7 @@
 
 use std::{
     io::{self, Read, Write},
-    net::{TcpStream, ToSocketAddrs},
+    net::{Ipv4Addr, SocketAddr, TcpStream, ToSocketAddrs},
     sync::{Arc, Mutex},
     time::Duration,
 };
@@ -23,7 +23,13 @@ use rustls::{
 use thiserror::Error;
 use ureq::{
     Agent,
+    config::ConfigBuilder,
     tls::{RootCerts, TlsConfig, TlsProvider},
+    typestate::AgentScope,
+    unversioned::{
+        resolver::{self, DefaultResolver, ResolvedSocketAddrs},
+        transport::{DefaultConnector, NextTimeout},
+    },
 };
 
 use crate::{address::Address, certificate::Certificate};
@@ -62,11 +68,13 @@ pub enum NetworkError {
 
 /// What the launcher asks a server; replaced in tests of the windows.
 pub trait Network: Send + Sync {
-    /// Check the server with the computer's authorities and this one.
+    /// Check the server with the computer's authorities and this one. `here`: the server runs
+    /// on this computer, whether or not the network knows its name.
     fn check(
         &self,
         address: &Address,
         certificate: Option<&Certificate>,
+        here: bool,
     ) -> Result<Found, NetworkError>;
 
     /// The certificate authority the server presents, for the person to compare. Nothing is
@@ -81,8 +89,18 @@ impl Network for Https {
         &self,
         address: &Address,
         certificate: Option<&Certificate>,
+        here: bool,
     ) -> Result<Found, NetworkError> {
-        let agent = agent(certificate);
+        let config = config(certificate)
+            .timeout_global(Some(TIMEOUT))
+            .max_redirects(0);
+        // A proxy cannot reach a server on this computer.
+        let config = match here || is_loopback_name(address.host()) {
+            true => config.proxy(None),
+            false => config,
+        }
+        .build();
+        let agent = Agent::with_parts(config, DefaultConnector::default(), Resolver { here });
         // The sign-in service names its own address: another program or a server set up for
         // another name does not pass.
         let origin = address.url();
@@ -126,15 +144,13 @@ fn provider() -> Arc<CryptoProvider> {
     Arc::new(aws_lc_rs::default_provider())
 }
 
-pub fn agent(extra: Option<&Certificate>) -> Agent {
+fn config(extra: Option<&Certificate>) -> ConfigBuilder<AgentScope> {
     let roots: Vec<_> = authorities(extra)
         .iter()
         .map(|der| ureq::tls::Certificate::from_der(der).to_owned())
         .collect();
     Agent::config_builder()
         .https_only(true)
-        .timeout_global(Some(TIMEOUT))
-        .max_redirects(0)
         .http_status_as_error(true)
         .user_agent("nabs-launcher")
         .tls_config(
@@ -144,8 +160,46 @@ pub fn agent(extra: Option<&Certificate>) -> Agent {
                 .root_certs(RootCerts::new_with_certs(&roots))
                 .build(),
         )
+}
+
+/// For downloads from the project's releases, which GitHub redirects.
+pub fn download_agent() -> Agent {
+    config(None)
+        .timeout_connect(Some(TIMEOUT))
+        .timeout_recv_response(Some(TIMEOUT))
+        .timeout_global(Some(Duration::from_secs(600)))
         .build()
         .into()
+}
+
+/// Names under `localhost` always mean this computer (RFC 6761), but not every system's
+/// resolver knows that; browsers do.
+#[derive(Debug)]
+struct Resolver {
+    here: bool,
+}
+
+impl resolver::Resolver for Resolver {
+    fn resolve(
+        &self,
+        uri: &ureq::http::Uri,
+        config: &ureq::config::Config,
+        timeout: NextTimeout,
+    ) -> Result<ResolvedSocketAddrs, ureq::Error> {
+        if self.here || uri.host().is_some_and(is_loopback_name) {
+            let mut found = self.empty();
+            found.push(SocketAddr::from((
+                Ipv4Addr::LOCALHOST,
+                uri.port_u16().unwrap_or(443),
+            )));
+            return Ok(found);
+        }
+        DefaultResolver::default().resolve(uri, config, timeout)
+    }
+}
+
+fn is_loopback_name(host: &str) -> bool {
+    host == "localhost" || host.ends_with(".localhost")
 }
 
 fn get(agent: &Agent, url: &str) -> Result<serde_json::Value, NetworkError> {
@@ -290,14 +344,20 @@ fn presented(address: &Address) -> Result<Certificate, NetworkError> {
     Ok(Certificate::new(authority.to_vec()))
 }
 
-fn resolves(address: &Address) -> bool {
-    (address.host(), address.port())
-        .to_socket_addrs()
-        .is_ok_and(|mut found| found.next().is_some())
+/// Whether this computer finds the name, as its browsers would.
+pub fn resolves(address: &Address) -> bool {
+    is_loopback_name(address.host())
+        || (address.host(), address.port())
+            .to_socket_addrs()
+            .is_ok_and(|mut found| found.next().is_some())
 }
 
 fn connect(address: &Address) -> Result<impl Read + Write, NetworkError> {
-    let targets = (address.host(), address.port())
+    let host = match is_loopback_name(address.host()) {
+        true => "localhost",
+        false => address.host(),
+    };
+    let targets = (host, address.port())
         .to_socket_addrs()
         .map_err(|_| NetworkError::NameNotFound)?;
     for target in targets {
@@ -399,13 +459,13 @@ mod tests {
     fn a_server_is_accepted_only_with_the_certificate_the_person_compared() {
         let site = site("localhost", nabs);
         assert_eq!(
-            Https.check(&site.address, None),
+            Https.check(&site.address, None, false),
             Err(NetworkError::Untrusted)
         );
         let presented = Https.presented(&site.address).unwrap();
         assert_eq!(presented, site.authority);
         assert_eq!(
-            Https.check(&site.address, Some(&presented)),
+            Https.check(&site.address, Some(&presented), false),
             Ok(Found {
                 release: Some("2026.12.30.2".into()),
                 maintenance: false
@@ -418,7 +478,7 @@ mod tests {
         let trusted = site("localhost", nabs);
         let other = site("localhost", nabs);
         assert_eq!(
-            Https.check(&other.address, Some(&trusted.authority)),
+            Https.check(&other.address, Some(&trusted.authority), false),
             Err(NetworkError::Untrusted)
         );
     }
@@ -427,7 +487,7 @@ mod tests {
     fn a_certificate_for_another_name_is_refused_even_when_trusted() {
         let site = site("nabs.example.com", nabs);
         assert_eq!(
-            Https.check(&site.address, Some(&site.authority)),
+            Https.check(&site.address, Some(&site.authority), false),
             Err(NetworkError::WrongName)
         );
         assert_eq!(Https.presented(&site.address), Err(NetworkError::WrongName));
@@ -437,14 +497,14 @@ mod tests {
     fn something_else_is_not_taken_for_a_server() {
         let foreign = site("localhost", |_, _| json("<html>router</html>"));
         assert_eq!(
-            Https.check(&foreign.address, Some(&foreign.authority)),
+            Https.check(&foreign.address, Some(&foreign.authority), false),
             Err(NetworkError::NotNabs)
         );
         let renamed = site("localhost", |_, _| {
             json(r#"{"issuer":"https://nabs.example.com/realms/nabs"}"#)
         });
         assert_eq!(
-            Https.check(&renamed.address, Some(&renamed.authority)),
+            Https.check(&renamed.address, Some(&renamed.authority), false),
             Err(NetworkError::NotNabs)
         );
         let redirect = site("localhost", |_, _| {
@@ -453,7 +513,7 @@ mod tests {
                 .into()
         });
         assert_eq!(
-            Https.check(&redirect.address, Some(&redirect.authority)),
+            Https.check(&redirect.address, Some(&redirect.authority), false),
             Err(NetworkError::NotNabs)
         );
     }
@@ -464,8 +524,27 @@ mod tests {
             "HTTP/1.1 502 Bad Gateway\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".into()
         });
         assert_eq!(
-            Https.check(&starting.address, Some(&starting.authority)),
+            Https.check(&starting.address, Some(&starting.authority), false),
             Err(NetworkError::NotReady)
+        );
+    }
+
+    #[test]
+    fn a_server_on_this_computer_is_checked_under_its_name_in_the_network() {
+        let site = site("nabs-shop.example.com", |_, path| {
+            let address = Address::new("nabs-shop.example.com", 1).unwrap();
+            nabs(&address, path)
+        });
+        let named = Address::new("nabs-shop.example.com", site.address.port()).unwrap();
+        // The answer names another port, so this is only "not NABS": the name and the
+        // certificate were fine.
+        assert_eq!(
+            Https.check(&named, Some(&site.authority), true),
+            Err(NetworkError::NotNabs)
+        );
+        assert_eq!(
+            Https.check(&named, None, true),
+            Err(NetworkError::Untrusted)
         );
     }
 
@@ -477,7 +556,10 @@ mod tests {
             .unwrap()
             .port();
         let address = Address::new("localhost", port).unwrap();
-        assert_eq!(Https.check(&address, None), Err(NetworkError::NoAnswer));
+        assert_eq!(
+            Https.check(&address, None, false),
+            Err(NetworkError::NoAnswer)
+        );
         assert_eq!(Https.presented(&address), Err(NetworkError::NoAnswer));
     }
 }

@@ -23,6 +23,8 @@ pub enum BrowserSetup {
 pub trait Desktop: Send + Sync {
     /// Open an https address in the default browser.
     fn open_url(&self, url: &str) -> io::Result<()>;
+    /// Show a directory in the file manager.
+    fn open_directory(&self, path: &Path) -> io::Result<()>;
     fn create_shortcut(&self) -> io::Result<()>;
     /// Make the browsers of this account accept the certificate authority in `file` for
     /// websites. The person asked for it and, on Windows, confirms it once more.
@@ -37,6 +39,13 @@ impl Desktop for Native {
             return Err(io::ErrorKind::InvalidInput.into());
         }
         open::that_detached(url)
+    }
+
+    fn open_directory(&self, path: &Path) -> io::Result<()> {
+        if !path.is_dir() {
+            return Err(io::ErrorKind::NotFound.into());
+        }
+        open::that_detached(path)
     }
 
     fn create_shortcut(&self) -> io::Result<()> {

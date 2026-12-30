@@ -156,6 +156,11 @@ pub fn heading(ui: &mut Ui, text: &str) {
     ui.label(RichText::new(text).heading());
 }
 
+/// The title of a card.
+pub fn title(ui: &mut Ui, text: impl Into<String>) -> Response {
+    ui.label(RichText::new(text).text_style(TextStyle::Button))
+}
+
 pub fn muted(ui: &mut Ui, text: impl Into<String>) {
     let color = palette(ui).muted;
     ui.label(RichText::new(text).color(color));
@@ -260,6 +265,106 @@ pub fn choice(ui: &mut Ui, title: &str, hint: &str) -> Response {
     response.widget_info(|| WidgetInfo::labeled(Role::Button, true, title));
     ui.skip_ahead_auto_ids(1);
     response
+}
+
+/// One of several choices of which one holds.
+pub fn option(ui: &mut Ui, chosen: bool, title: &str, hint: &str) -> Response {
+    let colors = palette(ui);
+    let edge = if chosen { colors.accent } else { colors.edge };
+    let frame = Frame::new()
+        .fill(if chosen {
+            colors.accent_soft
+        } else {
+            colors.surface
+        })
+        .stroke(Stroke::new(1.0, edge))
+        .corner_radius(CornerRadius::same(10))
+        .inner_margin(Margin::symmetric(16, 12))
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.horizontal(|ui| {
+                let (rect, _) = ui.allocate_exact_size(Vec2::splat(18.0), Sense::hover());
+                let ring = if chosen {
+                    colors.accent
+                } else {
+                    colors.edge_strong
+                };
+                ui.painter()
+                    .circle_stroke(rect.center(), 7.0, Stroke::new(1.5, ring));
+                if chosen {
+                    ui.painter()
+                        .circle_filled(rect.center(), 4.0, colors.accent);
+                }
+                ui.vertical(|ui| {
+                    ui.spacing_mut().item_spacing.y = 2.0;
+                    ui.label(RichText::new(title).text_style(TextStyle::Button));
+                    muted(ui, hint);
+                });
+            });
+        });
+    let response = ui
+        .interact(
+            frame.response.rect,
+            ui.scope_id().with(title),
+            Sense::click(),
+        )
+        .on_hover_cursor(egui::CursorIcon::PointingHand);
+    response.widget_info(|| WidgetInfo::selected(Role::RadioButton, true, chosen, title));
+    if response.has_focus() {
+        focus_ring(ui, &response);
+    }
+    response
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Mark {
+    Done,
+    Now,
+    Open,
+    Failed,
+}
+
+/// One line of a progress list.
+pub fn step(ui: &mut Ui, mark: Mark, text: &str) {
+    let colors = palette(ui);
+    ui.horizontal(|ui| {
+        let (rect, _) = ui.allocate_exact_size(Vec2::splat(20.0), Sense::hover());
+        let center = rect.center();
+        let painter = ui.painter();
+        match mark {
+            Mark::Done => {
+                painter.circle_filled(center, 9.0, colors.accent);
+                let stroke = Stroke::new(2.0, colors.on_accent);
+                let bend = center + Vec2::new(-1.0, 3.0);
+                painter.line_segment([center + Vec2::new(-4.0, 0.0), bend], stroke);
+                painter.line_segment([bend, center + Vec2::new(4.5, -3.0)], stroke);
+            }
+            Mark::Open => {
+                painter.circle_stroke(center, 8.0, Stroke::new(1.5, colors.edge_strong));
+            }
+            Mark::Failed => {
+                painter.circle_filled(center, 9.0, colors.error);
+                let stroke = Stroke::new(2.0, colors.surface);
+                painter.line_segment(
+                    [center - Vec2::splat(3.5), center + Vec2::splat(3.5)],
+                    stroke,
+                );
+                let other = Vec2::new(3.5, -3.5);
+                painter.line_segment([center - other, center + other], stroke);
+            }
+            Mark::Now => {
+                egui::Spinner::new()
+                    .color(colors.accent)
+                    .paint_at(ui, rect.shrink(1.0));
+            }
+        }
+        let text = RichText::new(text);
+        ui.label(match mark {
+            Mark::Now | Mark::Failed => text.strong().text_style(TextStyle::Button),
+            Mark::Open => text.color(colors.muted),
+            Mark::Done => text,
+        });
+    });
 }
 
 fn chevron(ui: &mut Ui) {

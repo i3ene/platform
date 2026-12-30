@@ -71,6 +71,185 @@ texts! {
     InstallGuide: "Open the installation guide", "Installationsanleitung öffnen";
     InstallGuideUrl: "https://notbs.org/en/docs/install/", "https://notbs.org/de/docs/install/";
 
+    // Installation: what the computer needs
+    WizardTitle: "Install a server", "Server installieren";
+    StepOf: "Step {} of 3", "Schritt {} von 3";
+    HostChecking: "Checking this computer …", "Dieser Computer wird geprüft …";
+    HostReady: "This computer is ready.", "Dieser Computer ist bereit.";
+    HostNotReady: "Something is still missing", "Es fehlt noch etwas";
+    HostNotReadyHint: "Do the following, then check again. The launcher does not install or change anything on the system itself.",
+        "Erledige Folgendes und prüfe dann erneut. Der Launcher installiert oder ändert selbst nichts am System.";
+    HostWarnings: "It can work anyway, but:", "Es geht trotzdem, aber:";
+    ContinueNext: "Continue", "Weiter";
+    AlreadyInstalled: "Not Another Business System is already installed on this computer.",
+        "Not Another Business System ist auf diesem Computer schon installiert.";
+    AlreadyInstalledUnknown: "This computer still holds the data of an installation whose folder is not known. The launcher does not touch it.",
+        "Auf diesem Computer liegen noch Daten einer Installation, deren Ordner nicht bekannt ist. Der Launcher rührt sie nicht an.";
+    ManageExisting: "Manage it here", "Hier verwalten";
+    RunAsUser: "Start the launcher with your own account, not as administrator (root).",
+        "Starte den Launcher mit deinem eigenen Konto, nicht als Administrator (root).";
+    NeedSystem: "The server needs Linux on a computer with an Intel or AMD processor (x86-64).",
+        "Der Server braucht Linux auf einem Computer mit Intel- oder AMD-Prozessor (x86-64).";
+    NeedDocker: "Docker is missing. Install Docker Engine with the Compose plugin:",
+        "Docker fehlt. Installiere die Docker Engine mit dem Compose-Plugin:";
+    NeedCompose: "The Compose plugin of Docker is missing or older than 2.22. Install the current one:",
+        "Das Compose-Plugin von Docker fehlt oder ist älter als 2.22. Installiere das aktuelle:";
+    NeedNewerDocker: "Docker is older than version 24. Install the current one:",
+        "Docker ist älter als Version 24. Installiere die aktuelle:";
+    NeedDaemon: "Docker is installed but not running. Start it:", "Docker ist installiert, läuft aber nicht. Starte es:";
+    NeedPermission: "Your account may not use Docker yet. Add it to the group “docker”, then sign out and in again. Members of this group can control the whole computer.",
+        "Dein Konto darf Docker noch nicht benutzen. Nimm es in die Gruppe „docker“ auf, dann melde dich ab und wieder an. Mitglieder dieser Gruppe können den ganzen Computer steuern.";
+    NeedGit: "Git is missing. Install it:", "Git fehlt. Installiere es:";
+    NeedPort: "Another program already uses port {}. Close it, or keep the other port that the advanced settings now suggest.",
+        "Ein anderes Programm benutzt schon den Port {}. Beende es, oder lass den anderen Port stehen, den die erweiterten Einstellungen dann vorschlagen.";
+    NeedAdminPort: "Another program already uses port {}, which the server needs. Close that program.",
+        "Ein anderes Programm benutzt schon den Port {}, den der Server braucht. Beende dieses Programm.";
+    LowMemory: "This computer has less than 8 GB of memory. Not Another Business System may be slow.",
+        "Dieser Computer hat weniger als 8 GB Arbeitsspeicher. Not Another Business System kann langsam sein.";
+    LowDisk: "Less than 20 GB of disk space are free.", "Es sind weniger als 20 GB Speicherplatz frei.";
+
+    // Installation: settings
+    SettingsTitle: "Who will use it?", "Wer soll damit arbeiten?";
+    OnlyHere: "Only this computer", "Nur dieser Computer";
+    OnlyHereHint: "No other computer can reach it.", "Kein anderer Computer kommt heran.";
+    WholeNetwork: "This and other computers in the network", "Dieser und andere Computer im Netzwerk";
+    WholeNetworkHint: "Everyone still needs a user account to sign in.",
+        "Zum Anmelden braucht trotzdem jeder ein Benutzerkonto.";
+    DemoData: "Add example data to try it out", "Beispieldaten zum Ausprobieren anlegen";
+    DemoDataHint: "Invented companies with articles, customers and orders.",
+        "Erfundene Firmen mit Artikeln, Kunden und Aufträgen.";
+    Advanced: "Advanced settings", "Erweiterte Einstellungen";
+    HostName: "Name in the network", "Name im Netzwerk";
+    Port: "Port", "Port";
+    Directory: "Folder", "Ordner";
+    SettingsFixed: "The name, port and access cannot be changed later without installing again.",
+        "Name, Port und Zugriff lassen sich später nur mit einer neuen Installation ändern.";
+    EarlyDevelopment: "Not Another Business System is still in early development. Use invented data only.",
+        "Not Another Business System ist noch in früher Entwicklung. Benutze nur erfundene Daten.";
+    InstallNow: "Install now", "Jetzt installieren";
+    HostNameInvalid: "The name needs at least one dot, such as nabs.example.com.",
+        "Der Name braucht mindestens einen Punkt, zum Beispiel nabs.example.com.";
+    PortInvalid: "The port is a number from 1 to 65535.", "Der Port ist eine Zahl von 1 bis 65535.";
+    DirectoryInvalid: "Give the full path of a folder without quotation marks or colons.",
+        "Gib den ganzen Pfad eines Ordners ohne Anführungszeichen und Doppelpunkte an.";
+
+    // Installation: progress
+    ProgressTitle: "Installing", "Wird installiert";
+    ProgressHint: "This takes 5 to 20 minutes, depending on your internet connection. You can keep working meanwhile.",
+        "Das dauert je nach Internetverbindung 5 bis 20 Minuten. Du kannst solange weiterarbeiten.";
+    StepRelease: "Fetch the current release", "Aktuelle Version holen";
+    StepConfiguration: "Create passwords and certificates", "Passwörter und Zertifikate erzeugen";
+    StepServices: "Download and start the services", "Dienste herunterladen und starten";
+    StepDemoData: "Add example data", "Beispieldaten anlegen";
+    StepVerification: "Check that everything works", "Prüfen, ob alles läuft";
+    Downloading: "Downloading …", "Wird heruntergeladen …";
+    ServicesReady: "{} of {} services are ready", "{} von {} Diensten sind bereit";
+    Elapsed: "{} min so far", "Bisher {} min";
+    InstallFailed: "The installation stopped", "Die Installation wurde unterbrochen";
+    InstallFailedHint: "Nothing is lost. Try again and it goes on where it stopped.",
+        "Es ist nichts verloren. Versuche es noch einmal, dann geht es an derselben Stelle weiter.";
+    TryAgain: "Try again", "Noch einmal versuchen";
+    ShowDetails: "Technical details", "Technische Einzelheiten";
+    ResumeTitle: "Continue the installation", "Installation fortsetzen";
+    ResumeHint: "It has begun but not finished.", "Sie wurde begonnen, aber nicht beendet.";
+    StillWorking: "The launcher is still working. If you close it now, the current step goes on in the background. Close it again to leave.",
+        "Der Launcher arbeitet noch. Wenn du ihn jetzt schließt, läuft der aktuelle Schritt im Hintergrund weiter. Schließe ihn noch einmal, um ihn zu verlassen.";
+
+    // The server on this computer
+    ManageTitle: "Server on this computer", "Server auf diesem Computer";
+    Manage: "Manage the server", "Server verwalten";
+    Installed: "Not Another Business System is installed.", "Not Another Business System ist installiert.";
+    FirstSignIn: "Sign in for the first time", "Zum ersten Mal anmelden";
+    FirstSignInHint: "Open Not Another Business System and sign in as “admin” with this password. It asks you for a new one at once.",
+        "Öffne Not Another Business System und melde dich als „admin“ mit diesem Passwort an. Du wirst gleich nach einem neuen gefragt.";
+    ShowPassword: "Show the password", "Passwort anzeigen";
+    HidePassword: "Hide the password", "Passwort verbergen";
+    SignedIn: "Done, hide this", "Erledigt, ausblenden";
+    OtherComputers: "Connect other computers", "Andere Computer verbinden";
+    OtherComputersHint: "Start the launcher there, choose “Connect to an existing server” and enter {}. Compare this security code:",
+        "Starte dort den Launcher, wähle „Mit einem vorhandenen Server verbinden“ und gib {} ein. Vergleiche diesen Sicherheitscode:";
+    OnlyHereNote: "Only this computer can open the server. Other computers need a new installation with access from the network.",
+        "Nur dieser Computer kann den Server öffnen. Für andere Computer braucht es eine neue Installation mit Zugriff aus dem Netzwerk.";
+    NameUnknownHere: "This computer does not find the name {} itself. Run this once in a terminal so that the browser here opens it:",
+        "Dieser Computer findet den Namen {} selbst nicht. Führe das einmal in einem Terminal aus, damit der Browser hier ihn öffnet:";
+    ConditionStopped: "Stopped", "Angehalten";
+    ConditionStarting: "Starting: {} of {} services are ready", "Startet: {} von {} Diensten sind bereit";
+    ConditionRunning: "Running, all services are ready", "Läuft, alle Dienste sind bereit";
+    ConditionDegraded: "Running with problems: {}", "Läuft mit Problemen: {}";
+    Version: "Version", "Version";
+    UnknownVersion: "unknown", "unbekannt";
+    LastBackup: "Last backup", "Letzte Sicherung";
+    NoBackup: "none yet", "noch keine";
+    JustNow: "just now", "gerade eben";
+    MinutesAgo: "{} min ago", "vor {} min";
+    HoursAgo: "{} h ago", "vor {} Std.";
+    DaysAgo: "{} days ago", "vor {} Tagen";
+    Start: "Start", "Starten";
+    Stop: "Stop", "Anhalten";
+    Restart: "Restart", "Neu starten";
+    StopQuestion: "Stop the server?", "Server anhalten?";
+    RestartQuestion: "Restart the server?", "Server neu starten?";
+    InterruptsWork: "Nobody can work with Not Another Business System meanwhile. The data stays.",
+        "Solange kann niemand mit Not Another Business System arbeiten. Die Daten bleiben erhalten.";
+    Upkeep: "Backup and updates", "Sicherung und Updates";
+    Backup: "Back up now", "Jetzt sichern";
+    BackupQuestion: "Back up now?", "Jetzt sichern?";
+    BackupHint: "The server stops for a few minutes during the backup and then starts again.",
+        "Der Server hält für die Sicherung ein paar Minuten an und startet dann wieder.";
+    VerifyBackup: "Check the last backup", "Letzte Sicherung prüfen";
+    OpenBackups: "Open the backups", "Sicherungen öffnen";
+    BackupDone: "The backup is complete. Copy its folder to another disk or computer. It contains all data and passwords, so keep it safe.",
+        "Die Sicherung ist fertig. Kopiere ihren Ordner auf eine andere Platte oder einen anderen Computer. Er enthält alle Daten und Passwörter, also bewahre ihn sicher auf.";
+    BackupIntact: "The last backup is complete and unchanged.", "Die letzte Sicherung ist vollständig und unverändert.";
+    CheckUpdates: "Look for updates", "Nach Updates suchen";
+    UpToDate: "The server has the newest version.", "Der Server hat die neueste Version.";
+    UpdateQuestion: "Install version {}?", "Version {} installieren?";
+    UpdateHint: "The launcher first makes a backup. Nobody can work meanwhile; this takes about 10 to 20 minutes. If the new version does not start, the previous one comes back.",
+        "Der Launcher legt zuerst eine Sicherung an. Solange kann niemand arbeiten; das dauert etwa 10 bis 20 Minuten. Startet die neue Version nicht, kommt die bisherige zurück.";
+    WhatsNew: "What is new", "Das ist neu";
+    InstallUpdate: "Install the update", "Update installieren";
+    UpdateDone: "The update is installed.", "Das Update ist installiert.";
+    OpenDirectory: "Open the folder", "Ordner öffnen";
+    Diagnostics: "Details for support", "Angaben für die Hilfe";
+    DiagnosticsHint: "Without passwords. Check the text before you pass it on.",
+        "Ohne Passwörter. Sieh dir den Text an, bevor du ihn weitergibst.";
+    Working: "Working … this can take a few minutes.", "Läuft … das kann ein paar Minuten dauern.";
+    WorkingBackup: "Backing up …", "Wird gesichert …";
+    WorkingDownload: "Fetching the new version …", "Die neue Version wird geholt …";
+
+    // Problems of the server on this computer
+    FailDownload: "The download failed. Check the internet connection.",
+        "Das Herunterladen hat nicht geklappt. Prüfe die Internetverbindung.";
+    FailChecksum: "The downloaded program does not match its checksum and was not used. Try again in a few minutes.",
+        "Das heruntergeladene Programm passt nicht zu seiner Prüfsumme und wurde nicht benutzt. Versuche es in ein paar Minuten noch einmal.";
+    FailOldProgram: "The published installation program is older than this launcher needs. Try again later, or use an older launcher.",
+        "Das veröffentlichte Installationsprogramm ist älter, als dieser Launcher es braucht. Versuche es später noch einmal oder nimm einen älteren Launcher.";
+    FailRunning: "Another operation is still running. Wait until it has finished.",
+        "Ein anderer Vorgang läuft noch. Warte, bis er fertig ist.";
+    FailConflict: "This folder already holds an installation with other settings. It stays unchanged. Use its settings or choose another folder.",
+        "In diesem Ordner gibt es schon eine Installation mit anderen Einstellungen. Die bleibt unverändert. Nimm deren Einstellungen oder wähle einen anderen Ordner.";
+    FailDirectory: "This folder already contains other files. Choose a new one.",
+        "In diesem Ordner liegen schon andere Dateien. Wähle einen neuen.";
+    FailServices: "Some services did not start. The technical details say which.",
+        "Einige Dienste sind nicht gestartet. In den technischen Einzelheiten steht, welche.";
+    FailDocker: "Docker does not answer. Is it running, and may your account use it?",
+        "Docker antwortet nicht. Läuft es, und darf dein Konto es benutzen?";
+    FailNoInstallation: "There is no installation the launcher can manage in this folder.",
+        "In diesem Ordner gibt es keine Installation, die der Launcher verwalten kann.";
+    FailBackupDamaged: "The backup is damaged or incomplete. Make a new one.",
+        "Die Sicherung ist beschädigt oder unvollständig. Lege eine neue an.";
+    FailSpace: "There is too little disk space. Nothing was changed.",
+        "Es ist zu wenig Speicherplatz frei. Es wurde nichts geändert.";
+    FailRolledBack: "The new version did not start, so the previous one runs again. Nothing is lost.",
+        "Die neue Version ist nicht gestartet, deshalb läuft die bisherige wieder. Es ist nichts verloren.";
+    FailRecovery: "The update failed and the previous version did not start either. Your data is in the backup made before. Ask for help with the details below.",
+        "Das Update ist fehlgeschlagen und auch die bisherige Version ist nicht gestartet. Deine Daten sind in der Sicherung von vorher. Hol dir Hilfe mit den Angaben unten.";
+    FailNotStarted: "The update did not start: another operation is running, the backup failed or files in the server's folder were changed. The version stays as it was.",
+        "Das Update hat nicht begonnen: Ein anderer Vorgang läuft, die Sicherung ist fehlgeschlagen oder Dateien im Ordner des Servers wurden geändert. Die Version ist unverändert.";
+    FailVerification: "The services run, but the server does not answer under its address yet. Try again in a minute.",
+        "Die Dienste laufen, aber der Server antwortet noch nicht unter seiner Adresse. Versuche es in einer Minute noch einmal.";
+    FailOther: "That did not work.", "Das hat nicht geklappt.";
+
     // Connect
     ServerAddress: "Address of the server", "Adresse des Servers";
     AddressExample: "for example nabs.example.com", "zum Beispiel nabs.example.com";
@@ -127,6 +306,8 @@ texts! {
     AddressInvalid: "This is not a valid address.", "Das ist keine gültige Adresse.";
     NameNotFound: "This computer cannot find the name {}. Check the spelling and that you are in the same network.",
         "Dieser Computer findet den Namen {} nicht. Prüfe die Schreibweise und ob du im selben Netzwerk bist.";
+    LocalNoAnswer: "The server on this computer is not running. You can start it under “Manage the server”.",
+        "Der Server auf diesem Computer läuft nicht. Du kannst ihn unter „Server verwalten“ starten.";
     NoAnswer: "{} does not answer. Is the server switched on and in the same network?",
         "{} antwortet nicht. Ist der Server eingeschaltet und im selben Netzwerk?";
     Untrusted: "The certificate of {} has changed or is not known here.",

@@ -2,6 +2,7 @@
 //! network. Slow work runs on threads that report through a channel.
 
 mod client;
+mod server;
 #[cfg(test)]
 mod tests;
 
@@ -21,9 +22,12 @@ use crate::{
     config::{Config, Store},
     desktop::{BrowserSetup, Desktop},
     network::{Found, Network, NetworkError},
+    server::Workshop,
     texts::{Language, Text, fill},
     theme::{self, Logo, Tone},
 };
+
+use self::server::{Installing, Management, ServerEvent, Wizard};
 
 pub const DEMO: &str = "https://demo.notbs.org";
 
@@ -32,6 +36,12 @@ enum Page {
     Welcome,
     /// Why this computer cannot be the server.
     InstallElsewhere,
+    /// The installation wizard: what the computer needs, settings, progress.
+    Requirements,
+    Settings,
+    Installing,
+    /// The server on this computer.
+    Manage,
     Connect,
     /// Compare the security code of a certificate the computer does not know.
     Trust(Address, Certificate),
@@ -61,6 +71,7 @@ enum Event {
     },
     Status(Address, Result<Found, NetworkError>),
     Browser(Address, BrowserSetup),
+    Server(ServerEvent),
 }
 
 /// A message at the top of the page until the person goes on.
@@ -90,6 +101,13 @@ pub struct App {
     status: HashMap<Address, Status>,
     preparing_browser: bool,
     removing: Option<Address>,
+    workshop: Workshop,
+    /// The launcher was started as root and installs nothing.
+    root: bool,
+    wizard: Wizard,
+    installing: Option<Installing>,
+    management: Management,
+    warned_on_close: bool,
 }
 
 impl App {
@@ -98,6 +116,7 @@ impl App {
         store: Store,
         network: Arc<dyn Network>,
         desktop: Arc<dyn Desktop>,
+        workshop: Workshop,
         desktop_language: Language,
     ) -> Self {
         theme::install(ctx);
@@ -119,6 +138,14 @@ impl App {
             status: HashMap::new(),
             preparing_browser: false,
             removing: None,
+            workshop,
+            root: crate::server::runs_as_root(),
+            wizard: Wizard::new(crate::server::Settings::suggested(std::path::Path::new(
+                "/",
+            ))),
+            installing: None,
+            management: Management::default(),
+            warned_on_close: false,
         };
         app.page = app.start_page();
         if damaged {
@@ -221,6 +248,7 @@ impl App {
                     },
                 );
             }
+            Event::Server(event) => self.handle_server(ctx, event),
             Event::Browser(address, outcome) => self.browser_prepared(&address, outcome),
         }
     }
@@ -284,6 +312,7 @@ impl App {
         while let Ok(event) = self.events.1.try_recv() {
             self.handle(&ui.ctx().clone(), event);
         }
+        self.keep_open_while_working(&ui.ctx().clone());
         let fill = theme::palette(ui).background;
         let margin = |y| {
             Frame::new()
@@ -294,21 +323,34 @@ impl App {
             .frame(margin(10))
             .show_separator_line(false)
             .show(ui, |ui| self.footer(ui));
-        CentralPanel::default().frame(margin(24)).show(ui, |ui| {
+        // The scroll bar stands beside the content, not on it.
+        let mut around = margin(24);
+        around.inner_margin.right = 8;
+        let beside = Frame::new().inner_margin(Margin {
+            right: 24,
+            ..Margin::ZERO
+        });
+        CentralPanel::default().frame(around).show(ui, |ui| {
             ScrollArea::vertical().show(ui, |ui| {
-                self.logo.show(ui);
-                ui.add_space(18.0);
-                self.show_notice(ui);
-                match &self.page {
-                    Page::Welcome => self.welcome(ui),
-                    Page::InstallElsewhere => self.install_elsewhere(ui),
-                    Page::Connect => self.connect(ui),
-                    Page::Trust(address, certificate) => {
-                        let (address, certificate) = (address.clone(), certificate.clone());
-                        self.trust(ui, address, certificate);
+                beside.show(ui, |ui| {
+                    self.logo.show(ui);
+                    ui.add_space(18.0);
+                    self.show_notice(ui);
+                    match &self.page {
+                        Page::Welcome => self.welcome(ui),
+                        Page::InstallElsewhere => self.install_elsewhere(ui),
+                        Page::Requirements => self.requirements(ui),
+                        Page::Settings => self.settings(ui),
+                        Page::Installing => self.show_installing(ui),
+                        Page::Manage => self.show_management(ui),
+                        Page::Connect => self.connect(ui),
+                        Page::Trust(address, certificate) => {
+                            let (address, certificate) = (address.clone(), certificate.clone());
+                            self.trust(ui, address, certificate);
+                        }
+                        Page::Home => self.home(ui),
                     }
-                    Page::Home => self.home(ui),
-                }
+                })
             });
         });
     }

@@ -89,6 +89,8 @@ pub enum StackError {
     Encode,
     #[error("Docker is not installed or is not on PATH")]
     DockerMissing,
+    #[error("the local Docker daemon is not reachable")]
+    DockerUnavailable,
     #[error("docker compose {0} failed; see its output above")]
     Compose(&'static str),
     #[error("docker compose {0} timed out")]
@@ -111,6 +113,15 @@ pub enum StackError {
         "reset deletes every database and document, so it works only on a deployment created with nabsctl init --disposable; this one is not"
     )]
     NotDisposable,
+    #[error("the stack was never started; run nabsctl up")]
+    NeverStarted,
+    #[error("cannot fetch the platform releases from GitHub; check the internet connection")]
+    ReleaseUnavailable,
+    #[error("{0} already exists and is not a platform checkout")]
+    NotACheckout(String),
+    /// Code and sentence of an update to a newer release that did not succeed.
+    #[error("{1}")]
+    ReleaseUpdate(&'static str, &'static str),
     #[error("reset not confirmed: the host name was not typed; nothing was deleted")]
     NotConfirmed,
 }
@@ -657,6 +668,11 @@ impl Stack {
             project: format!("nabs-{}", config.deployment_id().simple()),
             platform,
         })
+    }
+
+    /// The subject of the user `admin` this installation was created with.
+    pub(crate) fn administrator(&self) -> Uuid {
+        self.install.admin_subject
     }
 
     /// The text of images.lock, the release manifest.
@@ -1317,6 +1333,10 @@ pub struct StatusReport {
     pub differs_from_release: Vec<&'static str>,
     /// Certificates to renew soon.
     pub expiring_certificates: Vec<ExpiringCertificate>,
+    /// The maintenance page shows.
+    pub maintenance: bool,
+    /// When the newest complete backup under `ROOT/backups` was made (RFC 3339).
+    pub last_backup_at: Option<String>,
 }
 
 /// The release the installation runs, read without touching the stack or the network.
@@ -1333,7 +1353,106 @@ pub fn status(root: &Path, platform: &Path) -> Result<StatusReport, StackError> 
         release: selection.release,
         profiles: selection.profiles,
         development_build: selection.build,
+        maintenance: maintenance::Maintenance::open(&stack)?.status()?.is_some(),
+        last_backup_at: stack
+            .dir
+            .parent()
+            .and_then(|root| crate::backup::latest(&root.join("backups")))
+            .and_then(|at| {
+                OffsetDateTime::from(at)
+                    .replace_nanosecond(0)
+                    .ok()?
+                    .format(&time::format_description::well_known::Rfc3339)
+                    .ok()
+            }),
     })
+}
+
+/// How the containers of an installation are.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Condition {
+    Stopped,
+    Starting,
+    Running,
+    /// Some services run and at least one has failed.
+    Degraded,
+}
+
+#[derive(Debug, PartialEq, Eq, Serialize)]
+pub struct HealthReport {
+    pub condition: Condition,
+    /// Services that run or finished their job, and all of them.
+    pub ready: usize,
+    pub total: usize,
+    pub failed: Vec<String>,
+}
+
+/// Ask Docker how the services are.
+pub fn health(root: &Path, platform: &Path) -> Result<HealthReport, StackError> {
+    let stack = Stack::open(root, platform)?;
+    crate::docker::probe_local().map_err(|_| StackError::DockerUnavailable)?;
+    Ok(condition(&stack.containers()))
+}
+
+/// The health of the containers as `docker ps` lists them.
+fn condition(listing: &str) -> HealthReport {
+    let (mut up, mut ready, mut total) = (0, 0, 0);
+    let mut failed = Vec::new();
+    for (service, _, status) in maintenance::containers(listing) {
+        total += 1;
+        if status.starts_with("Up") {
+            up += 1;
+        }
+        let ended_well = status.starts_with("Exited (0)");
+        if status.contains("(unhealthy)")
+            || status.starts_with("Restarting")
+            || status.starts_with("Exited") && !ended_well
+        {
+            failed.push(service.to_owned());
+        } else if ended_well || status.starts_with("Up") && !status.contains("(health: starting)") {
+            ready += 1;
+        }
+    }
+    let condition = if up == 0 {
+        // Stopping ends services with an error status, so that alone is no failure.
+        failed.clear();
+        Condition::Stopped
+    } else if !failed.is_empty() {
+        Condition::Degraded
+    } else if ready < total {
+        Condition::Starting
+    } else {
+        Condition::Running
+    };
+    failed.sort();
+    HealthReport {
+        condition,
+        ready,
+        total,
+        failed,
+    }
+}
+
+/// Start the stack again as the last `up` left it: the same profiles, checkouts and access to
+/// the Keycloak administration console.
+pub fn start_again(
+    root: &Path,
+    platform: &Path,
+    wait_timeout: u64,
+) -> Result<UpReport, StackError> {
+    let stack = Stack::open(root, platform)?;
+    if !stack.dir.join("selection.json").try_exists()? {
+        return Err(StackError::NeverStarted);
+    }
+    let switch = maintenance::Maintenance::open(&stack)?;
+    let _lock = switch.lock()?;
+    let selection = stack.selection()?;
+    start(
+        &stack,
+        &remembered(&selection, &selection.profiles, wait_timeout),
+        false,
+    )
 }
 
 /// The options of the last start: its checkouts and the given profile names.

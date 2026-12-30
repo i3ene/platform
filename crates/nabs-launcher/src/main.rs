@@ -10,6 +10,7 @@ mod certificate;
 mod config;
 mod desktop;
 mod network;
+mod server;
 mod texts;
 mod theme;
 
@@ -26,9 +27,12 @@ fn main() -> ExitCode {
         Ok(store) => store,
         Err(error) => return failed(&error),
     };
+    let Some(workshop) = server::Workshop::user() else {
+        return failed(&config::ConfigError::NoHome);
+    };
     let mut viewport = ViewportBuilder::default()
         .with_app_id(desktop::APP_ID)
-        .with_inner_size(Vec2::new(640.0, 660.0))
+        .with_inner_size(Vec2::new(640.0, 700.0))
         .with_min_inner_size(Vec2::new(480.0, 420.0));
     if let Ok(icon) = eframe::icon_data::from_png_bytes(include_bytes!("../assets/icon.png")) {
         viewport = viewport.with_icon(icon);
@@ -46,6 +50,7 @@ fn main() -> ExitCode {
                 store,
                 Arc::new(network::Https),
                 Arc::new(desktop::Native),
+                workshop,
                 texts::Language::of_desktop(),
             )))
         }),
