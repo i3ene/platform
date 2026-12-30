@@ -198,7 +198,14 @@ impl Workshop {
         verify(&program, &expected)?;
         let dir = self.dir.join("bin");
         install_program(&dir, &program)?;
-        Ok(dir.join("nabsctl"))
+        let program = dir.join("nabsctl");
+        if !Nabsctl::new(program.clone(), &self.dir).is_recent() {
+            return Err(Failure::new(
+                "nabsctl_too_old",
+                "the published nabsctl is older than this launcher needs",
+            ));
+        }
+        Ok(program)
     }
 
     /// The `nabsctl` that belongs to an installation, or the published one when the

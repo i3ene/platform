@@ -163,6 +163,8 @@ impl App {
             theme::note(ui, Tone::Problem, self.text(Text::RunAsUser));
             return;
         }
+        theme::note(ui, Tone::Warning, self.text(Text::EarlyDevelopment));
+        ui.add_space(6.0);
         let Some(host) = self.wizard.host.take() else {
             ui.horizontal(|ui| {
                 ui.spinner();
@@ -378,7 +380,6 @@ impl App {
             });
         ui.add_space(4.0);
         theme::muted(ui, self.text(Text::SettingsFixed));
-        theme::note(ui, Tone::Warning, self.text(Text::EarlyDevelopment));
         ui.add_space(8.0);
         if theme::primary(ui, self.text(Text::InstallNow)).clicked() {
             match self.checked_settings() {
@@ -1183,6 +1184,7 @@ fn failure_text(failure: &Failure) -> Text {
     match failure.code.as_str() {
         "download_failed" | "release_unavailable" => Text::FailDownload,
         "checksum_mismatch" => Text::FailChecksum,
+        "nabsctl_too_old" => Text::FailOldProgram,
         "operation_running" => Text::FailRunning,
         "deployment_conflict" => Text::FailConflict,
         "directory_not_empty" => Text::FailDirectory,

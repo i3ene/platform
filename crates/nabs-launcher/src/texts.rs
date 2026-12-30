@@ -222,6 +222,8 @@ texts! {
         "Das Herunterladen hat nicht geklappt. Prüfe die Internetverbindung.";
     FailChecksum: "The downloaded program does not match its checksum and was not used. Try again in a few minutes.",
         "Das heruntergeladene Programm passt nicht zu seiner Prüfsumme und wurde nicht benutzt. Versuche es in ein paar Minuten noch einmal.";
+    FailOldProgram: "The published installation program is older than this launcher needs. Try again later, or use an older launcher.",
+        "Das veröffentlichte Installationsprogramm ist älter, als dieser Launcher es braucht. Versuche es später noch einmal oder nimm einen älteren Launcher.";
     FailRunning: "Another operation is still running. Wait until it has finished.",
         "Ein anderer Vorgang läuft noch. Warte, bis er fertig ist.";
     FailConflict: "This folder already holds an installation with other settings. It stays unchanged. Use its settings or choose another folder.",
