@@ -32,6 +32,28 @@ and afterwards uses the one that updates keep in `.nabs/stack/bin`. An installat
 
 Closing the launcher does not stop an operation that is running, and only one can run at a time.
 
+### Why not on Windows
+
+Windows runs the launcher as a client; its wizard says that the server needs a Linux computer.
+Docker Desktop with WSL 2 can run the Linux images, but the installation around them does not carry
+over yet. Read from the code, not tried on a Windows computer:
+
+- **Program and Docker access:** `nabsctl` uses Unix file rights, process groups and
+  the socket `/var/run/docker.sock`. It does not build for Windows; it would have to run inside a WSL distribution.
+- **Files:** secrets and keys are protected by Unix owners and modes, which some containers read under
+  their own user. Folders on the Windows drive (`/mnt/c`) do not keep them, so everything, backups included, would have to live
+  inside the distribution's virtual disk.
+- **Startup:** Docker Desktop starts when someone signs in and WSL stops when idle. After a restart
+  or a sign-out the company would have no server.
+- **Network:** access from other computers, the Windows firewall and the announcement by multicast DNS depend on
+  WSL's network mode (NAT or mirrored).
+- **Certificates and licence:** the local authority would have to be handed from WSL to Windows, and Docker
+  Desktop needs a paid subscription in larger companies.
+
+A virtual machine with Linux, or a small Linux computer in the network, is the supported way.
+macOS builds of the launcher do not exist yet; nothing in its client part depends on Linux or Windows
+except the shortcut and the browser certificates.
+
 ## Connect
 
 Enter the address you would open in the browser. The launcher checks that Not Another Business
@@ -76,10 +98,37 @@ Settings and compared certificates are in `~/.config/nabs-launcher` (Linux) or
 operation in `~/.local/share/nabs-launcher`. Delete these folders to forget everything; servers and their
 data stay untouched.
 
+## Packages
+
+The `Launcher` workflow builds these files and keeps them as artifacts of the run; it publishes nothing:
+
+| File | For |
+|---|---|
+| `nabs-launcher-VERSION-windows-x64-setup.exe` | Windows, installs for one account without administrator rights; `/S` installs silently. |
+| `nabs-launcher-VERSION-windows-x64-portable.zip` | Windows, without installation. |
+| `nabs-launcher-VERSION-linux-x86_64.AppImage` | Linux with glibc 2.35 or newer; make it executable and start it. |
+| `SHA256SUMS.txt` | Checksums of the three. |
+
+The Windows files are not signed, so SmartScreen warns when they are downloaded with a browser. Uninstalling removes the program and its
+menu entry; settings, a server and its data stay. An authority that **Prepare the browser** added is removed
+in the browser's or Windows' certificate settings.
+
+To publish a version, raise it in `crates/nabs-launcher/Cargo.toml`, download the artifact `nabs-launcher` of that
+commit's run on `main`, check it on a computer and create the release by hand:
+
+```sh
+gh release create launcher-v0.1.0 --target COMMIT --latest=false --title "Launcher 0.1.0" nabs-launcher-0.1.0-* SHA256SUMS.txt
+```
+
+`--latest=false` matters: the newest *platform* release has to stay the latest one of this repository.
+App catalogs that read a repository's latest release, such as ScienceCraft, therefore need the launcher's
+releases in a repository of their own, tagged `v0.1.0`.
+
 ## Build
 
 `cargo build --release -p nabs-launcher`. On Linux the program needs OpenGL and, under X11, `libxkbcommon-x11`, which
 desktop distributions bring along.
 
 To try the server pages with your own `nabsctl`, start the launcher with
-`NABS_LAUNCHER_NABSCTL=/path/to/nabsctl`.
+`NABS_LAUNCHER_NABSCTL=/path/to/nabsctl`. `crates/nabs-launcher/packaging/pack.sh` makes the files
+above from a Linux and a Windows build.
