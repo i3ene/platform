@@ -52,6 +52,7 @@ impl App {
         self.back(ui);
         theme::heading(ui, self.text(Text::Connect));
         ui.add_space(6.0);
+        theme::card(ui, |ui| self.show_discovered(ui));
         theme::card(ui, |ui| {
             let label = theme::title(ui, self.text(Text::ServerAddress));
             let idle = self.connecting.is_none();
@@ -99,6 +100,34 @@ impl App {
                 }
             }
         });
+    }
+
+    /// Choosing one is the same as typing its address: nothing is trusted because it was found.
+    fn show_discovered(&mut self, ui: &mut Ui) {
+        theme::title(ui, self.text(Text::InNetwork));
+        if let Some(None) = self.search {
+            theme::muted(ui, self.text(Text::SearchUnavailable));
+            return;
+        }
+        let mut chosen = None;
+        ui.add_enabled_ui(self.connecting.is_none(), |ui| {
+            for server in &self.discovered {
+                if theme::choice(ui, &server.name, &server.address.to_string()).clicked() {
+                    chosen = Some(server.address.clone());
+                }
+            }
+        });
+        if self.discovered.is_empty() {
+            ui.horizontal(|ui| {
+                ui.add(egui::Spinner::new().size(16.0));
+                ui.label(self.text(Text::Searching));
+            });
+        }
+        theme::muted(ui, self.text(Text::SearchHint));
+        if let Some(address) = chosen {
+            self.input = address.to_string();
+            self.try_connect(ui.ctx(), address, None);
+        }
     }
 
     /// Check the server; it is remembered only when the check succeeds.
@@ -174,6 +203,9 @@ impl App {
     pub(super) fn refused(&mut self, address: &Address, error: NetworkError) {
         self.connecting = None;
         self.notify(Tone::Problem, self.problem(address, error));
+        if error == NetworkError::NameNotFound {
+            self.explain_name(address);
+        }
     }
 
     pub(super) fn trust(&mut self, ui: &mut Ui, address: Address, certificate: Certificate) {

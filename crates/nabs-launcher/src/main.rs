@@ -9,6 +9,7 @@ mod app;
 mod certificate;
 mod config;
 mod desktop;
+mod discovery;
 mod network;
 mod server;
 mod texts;
@@ -50,6 +51,7 @@ fn main() -> ExitCode {
                 store,
                 Arc::new(network::Https),
                 Arc::new(desktop::Native),
+                Arc::new(discovery::Mdns),
                 workshop,
                 texts::Language::of_desktop(),
             )))

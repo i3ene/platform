@@ -55,6 +55,9 @@ pub struct Settings {
     pub port: u16,
     /// Other computers in the network may open it; otherwise only this one.
     pub network: bool,
+    /// The launcher on other computers finds it without typing its address.
+    #[serde(default)]
+    pub announce: bool,
     pub demo_data: bool,
 }
 
@@ -66,12 +69,13 @@ impl Settings {
             host: Self::host(false),
             port: 443,
             network: false,
+            announce: false,
             demo_data: false,
         }
     }
 
-    /// A name for this computer alone, or one that computers in a network without a name
-    /// server of its own can find.
+    /// A name for this computer alone, or the one under which computers in a network without
+    /// a name server of its own find each other.
     pub fn host(network: bool) -> String {
         if !network {
             return "nabs.localhost".into();
@@ -101,7 +105,7 @@ fn network_host(computer: &str) -> String {
         .to_ascii_lowercase();
     match name.trim_matches('-') {
         "" | "localhost" => "nabs-server.local".into(),
-        name => format!("nabs-{name}.local"),
+        name => format!("{name}.local"),
     }
 }
 
@@ -263,7 +267,7 @@ fn install_program(dir: &Path, data: &[u8]) -> io::Result<()> {
 }
 
 /// Where an installation keeps its own `nabsctl`; release updates replace it there.
-fn managed_program(directory: &Path) -> PathBuf {
+pub fn managed_program(directory: &Path) -> PathBuf {
     directory.join(".nabs/stack/bin/nabsctl")
 }
 
@@ -292,6 +296,10 @@ impl Nabsctl {
             .args(args)
             .stdin(Stdio::null());
         command
+    }
+
+    pub fn program(&self) -> &Path {
+        &self.program
     }
 
     fn is_recent(&self) -> bool {
@@ -700,8 +708,8 @@ mod tests {
         assert!(!settings.network && !settings.demo_data);
         assert_eq!(settings.address().unwrap().url(), "https://nabs.localhost");
         for (computer, host) in [
-            ("Werkstatt-PC\n", "nabs-werkstatt-pc.local"),
-            ("server.example.com", "nabs-server.local"),
+            ("Werkstatt-PC\n", "werkstatt-pc.local"),
+            ("server.example.com", "server.local"),
             ("localhost", "nabs-server.local"),
             ("---", "nabs-server.local"),
         ] {

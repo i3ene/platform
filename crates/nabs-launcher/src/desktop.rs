@@ -29,6 +29,11 @@ pub trait Desktop: Send + Sync {
     /// Make the browsers of this account accept the certificate authority in `file` for
     /// websites. The person asked for it and, on Windows, confirms it once more.
     fn trust_in_browsers(&self, file: &Path, name: &str) -> BrowserSetup;
+    /// Whether this account announces its server in the local network.
+    fn announces(&self) -> bool;
+    /// Run `nabsctl announce` for this account from now on, also after a restart.
+    fn announce(&self, nabsctl: &Path, directory: &Path) -> io::Result<()>;
+    fn stop_announcing(&self) -> io::Result<()>;
 }
 
 pub struct Native;
@@ -55,6 +60,18 @@ impl Desktop for Native {
     fn trust_in_browsers(&self, file: &Path, name: &str) -> BrowserSetup {
         trust::add(file, name)
     }
+
+    fn announces(&self) -> bool {
+        service::exists()
+    }
+
+    fn announce(&self, nabsctl: &Path, directory: &Path) -> io::Result<()> {
+        service::start(nabsctl, directory)
+    }
+
+    fn stop_announcing(&self) -> io::Result<()> {
+        service::stop()
+    }
 }
 
 /// The program people start: the AppImage, not the copy it mounts.
@@ -79,6 +96,132 @@ fn succeeds(command: &mut Command) -> io::Result<bool> {
         .stderr(Stdio::null())
         .status()
         .map(|status| status.success())
+}
+
+/// A service of this account's systemd; it can use neither Docker nor administrator rights
+/// beyond what the account has, and only announces.
+#[cfg(target_os = "linux")]
+mod service {
+    use std::{
+        fs, io,
+        path::{Path, PathBuf},
+        process::Command,
+    };
+
+    use super::succeeds;
+
+    const NAME: &str = "nabs-announce.service";
+
+    fn file() -> Option<PathBuf> {
+        Some(
+            directories::BaseDirs::new()?
+                .config_dir()
+                .join("systemd/user")
+                .join(NAME),
+        )
+    }
+
+    pub fn exists() -> bool {
+        file().is_some_and(|file| file.is_file())
+    }
+
+    pub fn start(nabsctl: &Path, directory: &Path) -> io::Result<()> {
+        let file = file().ok_or(io::ErrorKind::NotFound)?;
+        let unit = unit(nabsctl, directory)?;
+        if let Some(dir) = file.parent() {
+            fs::create_dir_all(dir)?;
+        }
+        fs::write(&file, unit)?;
+        let started = systemctl(&["daemon-reload"])
+            .and_then(|()| systemctl(&["enable", NAME]))
+            .and_then(|()| systemctl(&["restart", NAME]));
+        if started.is_err() {
+            let _ = fs::remove_file(&file);
+            return started;
+        }
+        // Go on when nobody is signed in; without the permission it runs while someone is.
+        let _ = succeeds(Command::new("loginctl").arg("enable-linger"));
+        Ok(())
+    }
+
+    pub fn stop() -> io::Result<()> {
+        systemctl(&["disable", "--now", NAME])?;
+        if let Some(file) = file() {
+            fs::remove_file(file)?;
+        }
+        systemctl(&["daemon-reload"])
+    }
+
+    fn systemctl(args: &[&str]) -> io::Result<()> {
+        match succeeds(Command::new("systemctl").arg("--user").args(args))? {
+            true => Ok(()),
+            false => Err(io::Error::other("systemctl failed")),
+        }
+    }
+
+    fn unit(nabsctl: &Path, directory: &Path) -> io::Result<String> {
+        let root = quoted(&directory.join(".nabs"))?;
+        let directory = quoted(directory)?;
+        let nabsctl = quoted(nabsctl)?;
+        Ok(format!(
+            "[Unit]\n\
+             Description=Announce Not Another Business System in the local network\n\
+             \n\
+             [Service]\n\
+             ExecStart={nabsctl} --root {root} --platform-dir {directory} announce\n\
+             Restart=on-failure\n\
+             RestartSec=30\n\
+             NoNewPrivileges=true\n\
+             \n\
+             [Install]\n\
+             WantedBy=default.target\n"
+        ))
+    }
+
+    /// One argument of ExecStart, see systemd.service(5).
+    fn quoted(path: &Path) -> io::Result<String> {
+        let path = path
+            .to_str()
+            .filter(|path| !path.contains(['\n', '\r']))
+            .ok_or(io::ErrorKind::InvalidInput)?;
+        let path = path
+            .replace('\\', "\\\\")
+            .replace('"', "\\\"")
+            .replace('$', "$$")
+            .replace('%', "%%");
+        Ok(format!("\"{path}\""))
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        #[test]
+        fn paths_stay_one_argument() {
+            let unit = unit(Path::new("/bin/nabsctl"), Path::new(r#"/home/a b/$x%h"\"#)).unwrap();
+            assert!(unit.contains(
+                r#"ExecStart="/bin/nabsctl" --root "/home/a b/$$x%%h\"\\/.nabs" --platform-dir "/home/a b/$$x%%h\"\\" announce"#
+            ), "{unit}");
+            assert!(quoted(Path::new("/home/a\nExecStart=/bin/x")).is_err());
+        }
+    }
+}
+
+#[cfg(not(target_os = "linux"))]
+mod service {
+    use std::{io, path::Path};
+
+    pub fn exists() -> bool {
+        false
+    }
+
+    pub fn start(_: &Path, _: &Path) -> io::Result<()> {
+        Err(io::ErrorKind::Unsupported.into())
+    }
+
+    pub fn stop() -> io::Result<()> {
+        Err(io::ErrorKind::Unsupported.into())
+    }
 }
 
 #[cfg(not(windows))]

@@ -8,6 +8,7 @@ rust-version.workspace = true
 
 [dependencies]
 directories = "=6.0.0"
+mdns-sd = { version = "=0.23.1", default-features = false }
 open = "=5.4.5"
 rustls = { version = "=0.23.49", default-features = false, features = ["aws_lc_rs", "prefer-post-quantum", "std", "tls12"] }
 rustls-native-certs = "=0.8.5"
