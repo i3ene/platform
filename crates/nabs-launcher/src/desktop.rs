@@ -14,6 +14,7 @@ pub const APP_ID: &str = "org.notbs.Launcher";
 pub enum BrowserSetup {
     Done,
     /// The program that writes the browsers' certificate stores is not installed.
+    #[cfg_attr(windows, allow(dead_code, reason = "Windows brings its own"))]
     NoTool,
     Failed,
 }
