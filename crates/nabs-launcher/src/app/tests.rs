@@ -55,6 +55,7 @@ impl Network for FakeNetwork {
 struct FakeDesktop {
     opened: Mutex<Vec<String>>,
     trusted: Mutex<Vec<String>>,
+    announced: Mutex<Option<String>>,
 }
 
 impl Desktop for FakeDesktop {
@@ -79,9 +80,35 @@ impl Desktop for FakeDesktop {
         self.trusted.lock().unwrap().push(name.into());
         BrowserSetup::Done
     }
+
+    fn announces(&self) -> bool {
+        self.announced.lock().unwrap().is_some()
+    }
+
+    fn announce(&self, nabsctl: &Path, _: &Path) -> io::Result<()> {
+        *self.announced.lock().unwrap() = Some(nabsctl.to_str().unwrap().into());
+        Ok(())
+    }
+
+    fn stop_announcing(&self) -> io::Result<()> {
+        *self.announced.lock().unwrap() = None;
+        Ok(())
+    }
+}
+
+/// Servers that announce themselves in the network.
+#[derive(Default)]
+struct FakeDiscovery(Vec<Discovered>);
+
+impl Discovery for FakeDiscovery {
+    fn search(&self, report: Box<dyn Fn(Vec<Discovered>) + Send>) -> Option<Search> {
+        report(self.0.clone());
+        Some(Search::finished())
+    }
 }
 
 struct Computer {
+    discovery: Arc<FakeDiscovery>,
     settings: tempfile::TempDir,
     network: Arc<FakeNetwork>,
     desktop: Arc<FakeDesktop>,
@@ -96,6 +123,7 @@ impl Computer {
             settings: tempfile::tempdir().unwrap(),
             network: Arc::new(network),
             desktop: Arc::default(),
+            discovery: Arc::default(),
             workshop: tempfile::tempdir().unwrap(),
             nabsctl: None,
         }
@@ -105,6 +133,7 @@ impl Computer {
     fn start(&self, language: Language) -> Harness<'static, App> {
         let store = Store::at(self.settings.path());
         let (network, desktop) = (self.network.clone(), self.desktop.clone());
+        let discovery = self.discovery.clone();
         let workshop = Workshop::at(self.workshop.path(), self.nabsctl.clone());
         Harness::builder()
             .with_size([640.0, 1600.0])
@@ -114,6 +143,7 @@ impl Computer {
                     store,
                     network,
                     desktop,
+                    discovery,
                     workshop,
                     language,
                 );
@@ -341,6 +371,54 @@ fn several_servers_with_one_default() {
     assert_eq!(window.state().config.servers.len(), 1);
 }
 
+fn announced(name: &str, host: &str) -> Discovered {
+    Discovered {
+        name: name.into(),
+        address: Address::new(host, 443).unwrap(),
+        ip: Some([192, 168, 1, 5].into()),
+    }
+}
+
+#[test]
+fn a_server_found_in_the_network_is_not_trusted_for_that() {
+    let mut computer = Computer::new(FakeNetwork {
+        private: vec![("office.local", b"office"), ("shop.local", b"shop")],
+        ..FakeNetwork::default()
+    });
+    computer.discovery = Arc::new(FakeDiscovery(vec![
+        announced("office", "office.local"),
+        announced("shop", "shop.local"),
+    ]));
+    let mut window = computer.start(Language::English);
+    window.run_steps(2);
+    // Finding a server neither connects nor installs anything.
+    assert!(window.query_all_by_label("shop").next().is_none());
+    click(&mut window, "Connect to an existing server");
+    wait_for(&mut window, "office");
+    click(&mut window, "shop");
+    wait_for(&mut window, "Is this your server?");
+    wait_for(
+        &mut window,
+        &Certificate::new(b"shop".to_vec()).security_code(),
+    );
+    click(&mut window, "The codes match");
+    wait_for(&mut window, "Ready");
+    assert!(window.state().config.servers.len() == 1 && window.state().search.is_none());
+}
+
+#[test]
+fn a_found_server_with_an_unknown_name_comes_with_its_address() {
+    let mut computer = Computer::new(FakeNetwork::default());
+    computer.discovery = Arc::new(FakeDiscovery(vec![announced("shop", "shop.local")]));
+    let mut window = computer.start(Language::English);
+    window.run_steps(2);
+    click(&mut window, "Connect to an existing server");
+    wait_for(&mut window, "shop.local");
+    click(&mut window, "shop");
+    wait_for(&mut window, "does not find the name shop.local itself");
+    wait_for(&mut window, "192.168.1.5 shop.local");
+}
+
 /// The pages for the server on this computer, with a script in place of nabsctl.
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 mod server_pages {
@@ -497,6 +575,7 @@ echo '{}'
         click(&mut window, "Done, hide this");
         assert!(!shows(&window, "first-password"));
         assert!(shows(&window, "Only this computer can open the server"));
+        assert!(host.computer.desktop.announced.lock().unwrap().is_none());
 
         // The next start shows the server like any other, with its page one click away.
         let mut window = host.computer.start(Language::English);
@@ -524,6 +603,7 @@ echo '{}'
         assert!(shows(&window, "from 1 to 65535"));
         assert!(host.calls().is_empty());
         replace(&mut window, "Port", "443");
+        click(&mut window, "Other computers find it by themselves");
         click(&mut window, "Install now");
         wait_for(&mut window, "Not Another Business System is installed");
         assert_eq!(
@@ -532,6 +612,10 @@ echo '{}'
         );
         let code = Certificate::new(b"synthetic authority".to_vec()).security_code();
         wait_for(&mut window, &code);
+        let announced = || host.computer.desktop.announced.lock().unwrap().clone();
+        assert!(announced().unwrap().ends_with("stack/bin/nabsctl"));
+        click(&mut window, "Other computers find it by themselves");
+        assert_eq!(announced(), None);
     }
 
     #[test]

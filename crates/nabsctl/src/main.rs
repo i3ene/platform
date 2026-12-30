@@ -125,6 +125,9 @@ enum Command {
     /// Serve the admin panel's restarts, updates and rollbacks of single services:
     /// Diagnostics reaches this agent on a socket in the stack directory. Runs until stopped.
     Agent,
+    /// Let the desktop launcher on other computers of the local network find this server;
+    /// keep this running. Sends only its name and port, by multicast DNS.
+    Announce,
     /// Load synthetic demo data (articles, partners, stock, open quotations) through the owner
     /// APIs: the German machine builder into the empty installation's company, the English one,
     /// a bookstore and an IT service provider into three more companies; optionally apply roles
@@ -345,6 +348,8 @@ impl CliError {
             Self::Stack(StackError::Io(_)) => ("stack_io", 3),
             Self::Stack(StackError::DockerMissing) => ("docker_missing", 9),
             Self::Stack(StackError::DockerUnavailable) => ("docker_daemon_unavailable", 9),
+            Self::Stack(StackError::NotInNetwork) => ("not_in_network", 8),
+            Self::Stack(StackError::Announcement(_)) => ("announcement_failed", 9),
             Self::Stack(StackError::NeverStarted) => ("never_started", 7),
             Self::Stack(StackError::ReleaseUnavailable) => ("release_unavailable", 9),
             Self::Stack(StackError::NotACheckout(_)) => ("directory_not_empty", 8),
@@ -631,6 +636,7 @@ fn run(
             }
             Ok(())
         }
+        Command::Announce => Ok(nabsctl::announce::serve(root, platform)?),
         Command::Down { volumes } => {
             stack::down(root, platform, volumes)?;
             write_result(

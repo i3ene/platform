@@ -342,6 +342,7 @@ Errors go to stderr as text or, with `--output json`, as `{code, message}`; chec
 | `maintenance on --reason "…" [--until 2030-01-02T18:00:00+01:00]` | Pause work. The reason and estimated end are public. The estimate never ends maintenance. |
 | `maintenance status` / `maintenance off` | Inspect the hold or reopen access, even if the application is down. |
 | `agent` | Handle confirmed service actions and whole-stack updates from Administration. |
+| `announce` | Keep running to let the [desktop launcher](launcher.md) on other computers of the local network find this server. Needs no Docker access. |
 | `user add`, `user remove`, `user list`, `role list` | Manage access through Registry. |
 | `demo-data`, `reset` | Seed an empty company; reset only disposable deployments. |
 | `backup create`, `backup verify DIR`, `backup restore DIR` | Back up, check and restore the whole installation. |

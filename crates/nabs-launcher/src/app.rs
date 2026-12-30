@@ -21,6 +21,7 @@ use crate::{
     certificate::Certificate,
     config::{Config, Store},
     desktop::{BrowserSetup, Desktop},
+    discovery::{Discovered, Discovery, Search},
     network::{Found, Network, NetworkError},
     server::Workshop,
     texts::{Language, Text, fill},
@@ -71,6 +72,7 @@ enum Event {
     },
     Status(Address, Result<Found, NetworkError>),
     Browser(Address, BrowserSetup),
+    Discovered(Vec<Discovered>),
     Server(ServerEvent),
 }
 
@@ -101,6 +103,10 @@ pub struct App {
     status: HashMap<Address, Status>,
     preparing_browser: bool,
     removing: Option<Address>,
+    discovery: Arc<dyn Discovery>,
+    /// While a page needs it; the inner one is missing when the computer cannot search.
+    search: Option<Option<Search>>,
+    discovered: Vec<Discovered>,
     workshop: Workshop,
     /// The launcher was started as root and installs nothing.
     root: bool,
@@ -108,6 +114,8 @@ pub struct App {
     installing: Option<Installing>,
     management: Management,
     warned_on_close: bool,
+    /// A message or another page starts at the top.
+    scroll_up: bool,
 }
 
 impl App {
@@ -116,6 +124,7 @@ impl App {
         store: Store,
         network: Arc<dyn Network>,
         desktop: Arc<dyn Desktop>,
+        discovery: Arc<dyn Discovery>,
         workshop: Workshop,
         desktop_language: Language,
     ) -> Self {
@@ -138,6 +147,9 @@ impl App {
             status: HashMap::new(),
             preparing_browser: false,
             removing: None,
+            discovery,
+            search: None,
+            discovered: Vec::new(),
             workshop,
             root: crate::server::runs_as_root(),
             wizard: Wizard::new(crate::server::Settings::suggested(std::path::Path::new(
@@ -146,6 +158,7 @@ impl App {
             installing: None,
             management: Management::default(),
             warned_on_close: false,
+            scroll_up: false,
         };
         app.page = app.start_page();
         if damaged {
@@ -173,6 +186,7 @@ impl App {
     fn go(&mut self, page: Page) {
         self.focus_input = matches!(page, Page::Connect);
         self.page = page;
+        self.scroll_up = true;
         self.notice = None;
         self.connecting = None;
         self.removing = None;
@@ -180,10 +194,32 @@ impl App {
     }
 
     fn notify(&mut self, tone: Tone, text: String) {
+        self.scroll_up = true;
         self.notice = Some(Notice {
             tone,
             text,
             detail: None,
+        });
+    }
+
+    /// The server's address in the network when its name did not help.
+    fn explain_name(&mut self, address: &Address) {
+        let found = self
+            .discovered
+            .iter()
+            .find(|server| server.address == *address);
+        let Some(ip) = found.and_then(|server| server.ip) else {
+            return;
+        };
+        let hosts = match cfg!(windows) {
+            true => r"C:\Windows\System32\drivers\etc\hosts",
+            false => "/etc/hosts",
+        };
+        let text = self.text(Text::NameUnknownClient);
+        self.notice = Some(Notice {
+            tone: Tone::Warning,
+            text: fill(&fill(text, address.host()), hosts),
+            detail: Some(format!("{ip} {}", address.host())),
         });
     }
 
@@ -194,6 +230,20 @@ impl App {
             let _ = sender.send(work());
             ctx.request_repaint();
         });
+    }
+
+    /// Look for servers only while the person chooses one.
+    fn search_while_needed(&mut self, ctx: &egui::Context) {
+        if !matches!(self.page, Page::Connect | Page::Trust(..)) {
+            self.search = None;
+            self.discovered.clear();
+        } else if self.search.is_none() {
+            let (sender, ctx) = (self.events.0.clone(), ctx.clone());
+            self.search = Some(self.discovery.search(Box::new(move |servers| {
+                let _ = sender.send(Event::Discovered(servers));
+                ctx.request_repaint();
+            })));
+        }
     }
 
     fn save(&mut self) {
@@ -248,6 +298,7 @@ impl App {
                     },
                 );
             }
+            Event::Discovered(servers) => self.discovered = servers,
             Event::Server(event) => self.handle_server(ctx, event),
             Event::Browser(address, outcome) => self.browser_prepared(&address, outcome),
         }
@@ -313,6 +364,7 @@ impl App {
             self.handle(&ui.ctx().clone(), event);
         }
         self.keep_open_while_working(&ui.ctx().clone());
+        self.search_while_needed(ui.ctx());
         let fill = theme::palette(ui).background;
         let margin = |y| {
             Frame::new()
@@ -333,6 +385,9 @@ impl App {
         CentralPanel::default().frame(around).show(ui, |ui| {
             ScrollArea::vertical().show(ui, |ui| {
                 beside.show(ui, |ui| {
+                    if std::mem::take(&mut self.scroll_up) {
+                        ui.scroll_to_cursor(Some(Align::TOP));
+                    }
                     self.logo.show(ui);
                     ui.add_space(18.0);
                     self.show_notice(ui);

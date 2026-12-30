@@ -115,6 +115,11 @@ texts! {
     WholeNetwork: "This and other computers in the network", "Dieser und andere Computer im Netzwerk";
     WholeNetworkHint: "Everyone still needs a user account to sign in.",
         "Zum Anmelden braucht trotzdem jeder ein Benutzerkonto.";
+    Announce: "Other computers find it by themselves", "Andere Computer finden ihn von selbst";
+    AnnounceHint: "The launcher there then shows it. The network learns its name and port, nothing else.",
+        "Der Launcher dort zeigt ihn dann an. Das Netzwerk erfährt seinen Namen und Port, sonst nichts.";
+    AnnounceFailed: "Other computers cannot find the server by themselves: the service could not be started. They can still connect with its address.",
+        "Andere Computer finden den Server nicht von selbst: Der Dienst ließ sich nicht starten. Mit seiner Adresse können sie sich trotzdem verbinden.";
     DemoData: "Add example data to try it out", "Beispieldaten zum Ausprobieren anlegen";
     DemoDataHint: "Invented companies with articles, customers and orders.",
         "Erfundene Firmen mit Artikeln, Kunden und Aufträgen.";
@@ -166,8 +171,8 @@ texts! {
     HidePassword: "Hide the password", "Passwort verbergen";
     SignedIn: "Done, hide this", "Erledigt, ausblenden";
     OtherComputers: "Connect other computers", "Andere Computer verbinden";
-    OtherComputersHint: "Start the launcher there, choose “Connect to an existing server” and enter {}. Compare this security code:",
-        "Starte dort den Launcher, wähle „Mit einem vorhandenen Server verbinden“ und gib {} ein. Vergleiche diesen Sicherheitscode:";
+    OtherComputersHint: "Start the launcher there, choose “Connect to an existing server” and take {}. Compare this security code:",
+        "Starte dort den Launcher, wähle „Mit einem vorhandenen Server verbinden“ und nimm {}. Vergleiche diesen Sicherheitscode:";
     OnlyHereNote: "Only this computer can open the server. Other computers need a new installation with access from the network.",
         "Nur dieser Computer kann den Server öffnen. Für andere Computer braucht es eine neue Installation mit Zugriff aus dem Netzwerk.";
     NameUnknownHere: "This computer does not find the name {} itself. Run this once in a terminal so that the browser here opens it:",
@@ -251,6 +256,14 @@ texts! {
     FailOther: "That did not work.", "Das hat nicht geklappt.";
 
     // Connect
+    InNetwork: "Servers in this network", "Server in diesem Netzwerk";
+    Searching: "Searching …", "Es wird gesucht …";
+    SearchUnavailable: "This computer cannot search the network. Enter the address instead.",
+        "Dieser Computer kann das Netzwerk nicht durchsuchen. Gib stattdessen die Adresse ein.";
+    SearchHint: "A server shows here if finding it was turned on there. Otherwise, or from another network, enter its address.",
+        "Ein Server erscheint hier, wenn das dort eingeschaltet wurde. Sonst oder aus einem anderen Netzwerk gibst du seine Adresse ein.";
+    NameUnknownClient: "This computer does not find the name {} itself, but the server answered in the network. Add this line to the file {}, then connect again:",
+        "Dieser Computer findet den Namen {} selbst nicht, aber der Server hat sich im Netzwerk gemeldet. Ergänze diese Zeile in der Datei {} und verbinde dich dann noch einmal:";
     ServerAddress: "Address of the server", "Adresse des Servers";
     AddressExample: "for example nabs.example.com", "zum Beispiel nabs.example.com";
     AddressHelp: "The person who installed the server knows it. It is the address you would open in the browser.",

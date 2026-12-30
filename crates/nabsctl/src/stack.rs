@@ -122,6 +122,12 @@ pub enum StackError {
     /// Code and sentence of an update to a newer release that did not succeed.
     #[error("{1}")]
     ReleaseUpdate(&'static str, &'static str),
+    #[error(
+        "only this computer can reach the installation (init --listen), so there is nothing to announce"
+    )]
+    NotInNetwork,
+    #[error("cannot announce the server in the local network: {0}")]
+    Announcement(String),
     #[error("reset not confirmed: the host name was not typed; nothing was deleted")]
     NotConfirmed,
 }
@@ -668,6 +674,11 @@ impl Stack {
             project: format!("nabs-{}", config.deployment_id().simple()),
             platform,
         })
+    }
+
+    /// Host, port and listen address the installation was created with.
+    pub(crate) fn address(&self) -> (&str, u16, IpAddr) {
+        (&self.install.host, self.install.port, self.install.listen)
     }
 
     /// The subject of the user `admin` this installation was created with.

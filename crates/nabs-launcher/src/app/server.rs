@@ -87,6 +87,7 @@ pub(super) struct Management {
     password: Option<String>,
     details: Option<String>,
     name_known: bool,
+    announces: bool,
 }
 
 /// What the threads of these pages report.
@@ -352,7 +353,14 @@ impl App {
                 self.wizard.settings.network = network;
             }
         }
-        ui.add_space(4.0);
+        if self.wizard.settings.network {
+            let label = self.text(Text::Announce);
+            ui.vertical(|ui| {
+                ui.spacing_mut().item_spacing.y = 0.0;
+                ui.checkbox(&mut self.wizard.settings.announce, label);
+                theme::muted(ui, self.text(Text::AnnounceHint));
+            });
+        }
         let label = self.text(Text::DemoData);
         ui.vertical(|ui| {
             ui.spacing_mut().item_spacing.y = 0.0;
@@ -531,6 +539,9 @@ impl App {
             return;
         };
         self.installing = None;
+        let program = server::managed_program(&settings.directory);
+        let announced = !(settings.network && settings.announce)
+            || self.desktop.announce(&program, &settings.directory).is_ok();
         self.use_local(
             ctx,
             LocalServer {
@@ -541,7 +552,10 @@ impl App {
             },
             Some(certificate),
         );
-        self.notify(Tone::Good, self.text(Text::Installed).to_owned());
+        match announced {
+            true => self.notify(Tone::Good, self.text(Text::Installed).to_owned()),
+            false => self.notify(Tone::Warning, self.text(Text::AnnounceFailed).to_owned()),
+        }
     }
 
     /// Remember the server of this computer like any other, and manage it.
@@ -571,6 +585,7 @@ impl App {
         self.go(Page::Manage);
         self.management = Management {
             busy: self.management.busy,
+            announces: self.desktop.announces(),
             ..Management::default()
         };
         if let Some(local) = &self.config.local {
@@ -1015,7 +1030,7 @@ impl App {
         }
     }
 
-    fn other_computers(&self, ui: &mut Ui, local: &LocalServer) {
+    fn other_computers(&mut self, ui: &mut Ui, local: &LocalServer) {
         theme::title(ui, self.text(Text::OtherComputers));
         if !local.network {
             theme::muted(ui, self.text(Text::OnlyHereNote));
@@ -1030,6 +1045,24 @@ impl App {
         {
             theme::code(ui, &authority.security_code());
         }
+        let Some(nabsctl) = &self.management.nabsctl else {
+            return;
+        };
+        let mut announces = self.management.announces;
+        if ui
+            .checkbox(&mut announces, self.text(Text::Announce))
+            .changed()
+        {
+            let changed = match announces {
+                true => self.desktop.announce(nabsctl.program(), &local.directory),
+                false => self.desktop.stop_announcing(),
+            };
+            if changed.is_err() && announces {
+                self.notify(Tone::Warning, self.text(Text::AnnounceFailed).to_owned());
+            }
+            self.management.announces = self.desktop.announces();
+        }
+        theme::muted(ui, self.text(Text::AnnounceHint));
     }
 
     fn confirm_job(&mut self, ui: &mut Ui, job: Job) {

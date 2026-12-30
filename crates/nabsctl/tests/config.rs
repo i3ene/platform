@@ -308,6 +308,8 @@ fn a_stack_that_never_ran_cannot_be_started_again() {
     let platform = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
     let run = |command| run(&root, &["--platform-dir", platform, command]);
     failure(run("start"), 7, "never_started");
+    // Only this computer reaches the default installation.
+    failure(run("announce"), 8, "not_in_network");
     let status = result(run("status"));
     assert_eq!(status["started"], false);
     assert_eq!(status["maintenance"], false);

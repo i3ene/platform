@@ -22,8 +22,7 @@ memory and 20 GB of free disk space are recommended. The wizard
    launcher again and choose **Continue the installation**.
 
 Afterwards the launcher shows how to sign in for the first time and the security code
-for other computers. They find the server by its name only if your network knows it: enter it in
-the router or in the computers' hosts files.
+for other computers.
 
 **Manage the server** starts, stops, backs up and updates it. Everything there is done by
 [`nabsctl`](operations.md), which you can use at any time on the same folder, for instance to
@@ -52,6 +51,23 @@ From then on the launcher trusts this authority for this server only. **Prepare 
 it to the browsers of your account as an authority for websites: on Windows to the account's
 certificate store, on Linux to Chromium and Firefox with `certutil` (package `libnss3-tools`).
 After `nabsctl renew-certificates` the code is different and the launcher asks again.
+
+## Finding the server in the network
+
+**Other computers find it by themselves**, in the wizard or on the server's page, starts a small
+service of your account (`nabs-announce.service` in systemd) that runs
+[`nabsctl announce`](operations.md). It sends the server's name and port to the local network with
+multicast DNS (`_nabs._tcp`), and nothing else. It is off until you turn it on. Launchers in the same network then
+list the server under **Connect to an existing server**. Choosing it there is the same as typing its address: the
+security code is still compared.
+
+The server is reached under its name, for example `office.local`. Windows, macOS and most Linux
+desktops find such names themselves. Where a computer does not, the launcher shows the line for its hosts file.
+Another network (VPN, VLAN, internet) does not see the announcement; enter the address there. A
+firewall on the server must let in the server's TCP port and, for the announcement, UDP port 5353.
+
+If the service could not be allowed to run while nobody is signed in, run `sudo loginctl
+enable-linger "$USER"` once.
 
 ## Files
 

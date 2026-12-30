@@ -16,6 +16,8 @@ an artifact. See the [component versioning decision][policy].
   admin panel's update with backup and rollback, started on the host), `start` (as the last
   `up` left it) and `status --services`. `status` also reports the last backup and
   maintenance.
+- Add `announce`: the desktop launcher on other computers of the local network finds the
+  server (`_nabs._tcp`, multicast DNS). Nothing is announced unless this runs.
 - A release update that fails returns to the previous `nabsctl` also when the running one
   was the managed `stack/bin/nabsctl`, which the update had replaced.
 
