@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Not Another Business System
+Comment=Open, connect to or install Not Another Business System
+Comment[de]=Not Another Business System öffnen, verbinden oder installieren
+Exec=nabs-launcher
+Icon=org.notbs.Launcher
+Terminal=false
+Categories=Office;
+StartupWMClass=org.notbs.Launcher
