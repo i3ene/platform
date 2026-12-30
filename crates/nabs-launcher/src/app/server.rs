@@ -121,12 +121,12 @@ impl App {
         self.check_host(ctx);
     }
 
-    #[cfg(test)]
+    #[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
     pub(super) fn wizard_port(&self) -> &str {
         &self.wizard.port
     }
 
-    #[cfg(test)]
+    #[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
     pub(super) fn is_idle(&self) -> bool {
         self.management.busy.is_none()
             && self
