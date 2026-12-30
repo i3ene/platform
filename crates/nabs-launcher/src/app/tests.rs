@@ -582,14 +582,25 @@ echo '{}'
                 .contains("first-password")
         );
 
-        // The launcher starts again later and goes on with the same settings.
+        // The launcher starts again later and goes on with the same settings. The services
+        // that did start hold the ports.
         fs::remove_file(host.dir.path().join("fail-up")).unwrap();
+        host.write(
+            "doctor.json",
+            &format!(
+                r#"{{"problems":[
+                    {{"code":"port_in_use","message":"","blocking":true,"port":443}},
+                    {{"code":"port_in_use","message":"","blocking":true,"port":8444}}
+                ],"installations":[{{"directory":{:?}}}]}}"#,
+                host.platform()
+            ),
+        );
         let mut window = host.computer.start(Language::English);
         window.run_steps(2);
         click(&mut window, "Continue the installation");
         wait_for(&mut window, "This computer is ready");
+        assert!(!shows(&window, "already"));
         click(&mut window, "Continue");
-        click(&mut window, "Install now");
         wait_for(&mut window, "Not Another Business System is installed");
         let calls = host.calls();
         assert_eq!(calls[..3], calls[3..]);

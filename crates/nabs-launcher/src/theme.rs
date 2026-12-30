@@ -156,6 +156,11 @@ pub fn heading(ui: &mut Ui, text: &str) {
     ui.label(RichText::new(text).heading());
 }
 
+/// The title of a card.
+pub fn title(ui: &mut Ui, text: impl Into<String>) -> Response {
+    ui.label(RichText::new(text).text_style(TextStyle::Button))
+}
+
 pub fn muted(ui: &mut Ui, text: impl Into<String>) {
     let color = palette(ui).muted;
     ui.label(RichText::new(text).color(color));

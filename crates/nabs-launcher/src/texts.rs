@@ -191,6 +191,7 @@ texts! {
     RestartQuestion: "Restart the server?", "Server neu starten?";
     InterruptsWork: "Nobody can work with Not Another Business System meanwhile. The data stays.",
         "Solange kann niemand mit Not Another Business System arbeiten. Die Daten bleiben erhalten.";
+    Upkeep: "Backup and updates", "Sicherung und Updates";
     Backup: "Back up now", "Jetzt sichern";
     BackupQuestion: "Back up now?", "Jetzt sichern?";
     BackupHint: "The server stops for a few minutes during the backup and then starts again.",
@@ -303,6 +304,8 @@ texts! {
     AddressInvalid: "This is not a valid address.", "Das ist keine gültige Adresse.";
     NameNotFound: "This computer cannot find the name {}. Check the spelling and that you are in the same network.",
         "Dieser Computer findet den Namen {} nicht. Prüfe die Schreibweise und ob du im selben Netzwerk bist.";
+    LocalNoAnswer: "The server on this computer is not running. You can start it under “Manage the server”.",
+        "Der Server auf diesem Computer läuft nicht. Du kannst ihn unter „Server verwalten“ starten.";
     NoAnswer: "{} does not answer. Is the server switched on and in the same network?",
         "{} antwortet nicht. Ist der Server eingeschaltet und im selben Netzwerk?";
     Untrusted: "The certificate of {} has changed or is not known here.",

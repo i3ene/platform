@@ -84,9 +84,6 @@ impl Config {
 
     pub fn remove_server(&mut self, address: &Address) {
         self.servers.retain(|server| server.address != *address);
-        if self.is_local(address) {
-            self.local = None;
-        }
         if self.default.as_ref() == Some(address) {
             self.default = self.servers.first().map(|server| server.address.clone());
         }

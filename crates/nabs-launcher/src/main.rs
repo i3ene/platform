@@ -32,7 +32,7 @@ fn main() -> ExitCode {
     };
     let mut viewport = ViewportBuilder::default()
         .with_app_id(desktop::APP_ID)
-        .with_inner_size(Vec2::new(640.0, 660.0))
+        .with_inner_size(Vec2::new(640.0, 700.0))
         .with_min_inner_size(Vec2::new(480.0, 420.0));
     if let Ok(icon) = eframe::icon_data::from_png_bytes(include_bytes!("../assets/icon.png")) {
         viewport = viewport.with_icon(icon);

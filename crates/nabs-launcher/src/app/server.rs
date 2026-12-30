@@ -9,7 +9,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use eframe::egui::{self, CollapsingHeader, RichText, TextEdit, Ui};
+use eframe::egui::{self, CollapsingHeader, TextEdit, Ui};
 use time::{OffsetDateTime, format_description::well_known::Rfc3339};
 
 use super::{App, Event, Page};
@@ -179,7 +179,20 @@ impl App {
                 again = theme::primary(ui, self.text(Text::CheckAgain)).clicked();
             }
             Ok(report) => {
-                for installation in &report.installations {
+                // The one that is being continued runs partly and may already use its ports.
+                let pending = self
+                    .config
+                    .pending
+                    .as_ref()
+                    .map(|pending| &pending.directory);
+                let ours =
+                    |directory: Option<&PathBuf>| directory.is_some() && directory == pending;
+                let (begun, others): (Vec<_>, Vec<_>) = report
+                    .installations
+                    .iter()
+                    .partition(|installation| ours(installation.directory.as_ref()));
+                let resumes = !begun.is_empty();
+                for installation in others {
                     self.existing(ui, installation.directory.as_deref());
                 }
                 // The HTTPS port can be changed in the next step; the other one cannot.
@@ -189,11 +202,12 @@ impl App {
                 let (blocking, warnings): (Vec<_>, Vec<_>) = report
                     .problems
                     .iter()
+                    .filter(|problem| !(resumes && problem.code == "port_in_use"))
                     .partition(|problem| problem.blocking && !own_port(problem));
                 if blocking.is_empty() {
                     theme::status(ui, Tone::Good, self.text(Text::HostReady));
                 } else {
-                    ui.label(RichText::new(self.text(Text::HostNotReady)).strong());
+                    theme::title(ui, self.text(Text::HostNotReady));
                     theme::muted(ui, self.text(Text::HostNotReadyHint));
                     for problem in blocking.iter().copied() {
                         self.problem_card(ui, problem);
@@ -214,6 +228,13 @@ impl App {
                         again = theme::primary(ui, self.text(Text::CheckAgain)).clicked();
                     }
                 });
+                if proceed
+                    && resumes
+                    && let Some(settings) = self.config.pending.clone()
+                {
+                    self.install(ui.ctx(), settings);
+                    return;
+                }
                 if proceed && report.problems.iter().any(|p| own_port(&p)) {
                     self.wizard.port = if self.wizard.settings.port == 443 {
                         "8443".into()
@@ -234,7 +255,7 @@ impl App {
     fn existing(&mut self, ui: &mut Ui, directory: Option<&Path>) {
         theme::card(ui, |ui| match directory {
             Some(directory) => {
-                ui.label(RichText::new(self.text(Text::AlreadyInstalled)).strong());
+                theme::title(ui, self.text(Text::AlreadyInstalled));
                 theme::muted(ui, directory.display().to_string());
                 if ui.button(self.text(Text::ManageExisting)).clicked() {
                     self.adopt(ui.ctx(), directory.to_path_buf());
@@ -331,8 +352,11 @@ impl App {
         }
         ui.add_space(4.0);
         let label = self.text(Text::DemoData);
-        ui.checkbox(&mut self.wizard.settings.demo_data, label);
-        theme::muted(ui, self.text(Text::DemoDataHint));
+        ui.vertical(|ui| {
+            ui.spacing_mut().item_spacing.y = 0.0;
+            ui.checkbox(&mut self.wizard.settings.demo_data, label);
+            theme::muted(ui, self.text(Text::DemoDataHint));
+        });
         ui.add_space(4.0);
         CollapsingHeader::new(self.text(Text::Advanced))
             .id_salt("advanced")
@@ -459,14 +483,19 @@ impl App {
                         }
                         _ => self.text(Text::Downloading).to_owned(),
                     };
-                    ui.indent("detail", |ui| theme::muted(ui, detail));
+                    ui.horizontal(|ui| {
+                        ui.add_space(28.0);
+                        theme::muted(ui, detail);
+                    });
                 }
             }
         });
         match failed {
             None => {
                 let minutes = installing.started.elapsed().as_secs() / 60;
-                theme::muted(ui, fill(self.text(Text::Elapsed), minutes));
+                if minutes > 0 {
+                    theme::muted(ui, fill(self.text(Text::Elapsed), minutes));
+                }
                 ui.ctx().request_repaint_after(Duration::from_secs(1));
             }
             Some((failure, details)) => {
@@ -570,6 +599,11 @@ impl App {
                 });
             Event::Server(ServerEvent::Status(status))
         });
+    }
+
+    fn ask_first(&mut self, job: Job) {
+        self.notice = None;
+        self.management.confirm = Some(job);
     }
 
     fn start_job(&mut self, ctx: &egui::Context, job: Job) {
@@ -693,9 +727,6 @@ impl App {
             theme::note(ui, Tone::Problem, self.text(failure_text(&failure)));
             theme::muted(ui, failure.message.as_str());
         }
-        if local.first_sign_in {
-            theme::card(ui, |ui| self.first_sign_in(ui));
-        }
         if !self.management.name_known {
             theme::card(ui, |ui| {
                 ui.label(fill(self.text(Text::NameUnknownHere), local.address.host()));
@@ -714,6 +745,9 @@ impl App {
         {
             self.browser_card(ui, &server);
         }
+        if local.first_sign_in {
+            theme::card(ui, |ui| self.first_sign_in(ui));
+        }
         if let Some(release) = self.management.release.clone() {
             theme::card(ui, |ui| self.update_card(ui, &release));
         }
@@ -722,7 +756,7 @@ impl App {
     }
 
     fn overview(&mut self, ui: &mut Ui, local: &LocalServer) {
-        ui.label(RichText::new(local.address.to_string()).strong().size(16.0));
+        theme::title(ui, local.address.to_string());
         let status = self.management.status.as_ref();
         let health = status.and_then(|status| status.health.as_ref());
         let maintenance = status.is_some_and(|status| status.maintenance);
@@ -748,7 +782,13 @@ impl App {
                 ),
             },
         };
-        theme::status(ui, tone, &text);
+        // An operation that stops services shows its own progress.
+        if matches!(
+            self.management.busy,
+            None | Some(Job::CheckUpdates | Job::VerifyBackup)
+        ) {
+            theme::status(ui, tone, &text);
+        }
         if let Some(status) = status {
             let release = status
                 .release
@@ -804,10 +844,10 @@ impl App {
                     self.open_url(&local.address.url());
                 }
                 if ui.button(self.text(Text::Restart)).clicked() {
-                    self.management.confirm = Some(Job::Restart);
+                    self.ask_first(Job::Restart);
                 }
                 if ui.button(self.text(Text::Stop)).clicked() {
-                    self.management.confirm = Some(Job::Stop);
+                    self.ask_first(Job::Stop);
                 }
             }
             None => {}
@@ -824,7 +864,7 @@ impl App {
     }
 
     fn first_sign_in(&mut self, ui: &mut Ui) {
-        ui.label(RichText::new(self.text(Text::FirstSignIn)).strong());
+        theme::title(ui, self.text(Text::FirstSignIn));
         ui.label(self.text(Text::FirstSignInHint));
         if let Some(password) = &self.management.password {
             theme::code(ui, password);
@@ -871,11 +911,12 @@ impl App {
             .nabsctl
             .as_ref()
             .and_then(Nabsctl::newest_backup);
+        theme::title(ui, self.text(Text::Upkeep));
         ui.add_enabled_ui(idle, |ui| {
             ui.horizontal_wrapped(|ui| {
                 ui.add_enabled_ui(running, |ui| {
                     if ui.button(self.text(Text::Backup)).clicked() {
-                        self.management.confirm = Some(Job::Backup);
+                        self.ask_first(Job::Backup);
                     }
                 });
                 if ui.button(self.text(Text::CheckUpdates)).clicked() {
@@ -952,7 +993,7 @@ impl App {
     }
 
     fn update_card(&mut self, ui: &mut Ui, release: &Release) {
-        ui.label(RichText::new(fill(self.text(Text::UpdateQuestion), &release.latest)).strong());
+        theme::title(ui, fill(self.text(Text::UpdateQuestion), &release.latest));
         let changes: Vec<&str> = release
             .whats_new
             .iter()
@@ -969,12 +1010,12 @@ impl App {
                 });
         }
         if self.management.busy.is_none() && ui.button(self.text(Text::InstallUpdate)).clicked() {
-            self.management.confirm = Some(Job::Update);
+            self.ask_first(Job::Update);
         }
     }
 
     fn other_computers(&self, ui: &mut Ui, local: &LocalServer) {
-        ui.label(RichText::new(self.text(Text::OtherComputers)).strong());
+        theme::title(ui, self.text(Text::OtherComputers));
         if !local.network {
             theme::muted(ui, self.text(Text::OnlyHereNote));
             return;

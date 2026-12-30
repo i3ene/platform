@@ -1,6 +1,6 @@
 //! First start, connecting to a server and opening it.
 
-use eframe::egui::{self, Align, Key, Layout, RichText, TextEdit, Ui};
+use eframe::egui::{self, Align, Key, Layout, TextEdit, Ui};
 
 use super::{App, DEMO, Event, Notice, Page, Status};
 use crate::{
@@ -53,7 +53,7 @@ impl App {
         theme::heading(ui, self.text(Text::Connect));
         ui.add_space(6.0);
         theme::card(ui, |ui| {
-            let label = ui.label(RichText::new(self.text(Text::ServerAddress)).strong());
+            let label = theme::title(ui, self.text(Text::ServerAddress));
             let idle = self.connecting.is_none();
             let hint = self.text(Text::AddressExample);
             let field = ui
@@ -268,7 +268,9 @@ impl App {
                         }
                     }
                 }
-                if theme::quiet(ui, self.text(Text::Remove)).clicked() {
+                if !self.config.is_local(&server.address)
+                    && theme::quiet(ui, self.text(Text::Remove)).clicked()
+                {
                     self.removing = Some(server.address.clone());
                 }
             });
@@ -302,7 +304,12 @@ impl App {
                     NetworkError::NotReady => Tone::Warning,
                     _ => Tone::Problem,
                 };
-                (tone, self.problem(address, error))
+                let text = if error == NetworkError::NoAnswer && self.config.is_local(address) {
+                    self.text(Text::LocalNoAnswer).to_owned()
+                } else {
+                    self.problem(address, error)
+                };
+                (tone, text)
             }
         };
         theme::status(ui, tone, &text);
@@ -333,7 +340,7 @@ impl App {
             return;
         }
         ui.add_space(10.0);
-        ui.label(RichText::new(self.text(Text::OtherServers)).strong());
+        theme::title(ui, self.text(Text::OtherServers));
         for address in others {
             theme::card(ui, |ui| {
                 ui.horizontal(|ui| {
@@ -342,7 +349,7 @@ impl App {
                             self.open_url(&address.url());
                         }
                         ui.with_layout(Layout::top_down(Align::Min), |ui| {
-                            ui.label(RichText::new(address.to_string()).strong());
+                            theme::title(ui, address.to_string());
                             self.show_status(ui, &address);
                         });
                     });
@@ -357,7 +364,9 @@ impl App {
                         self.config.default = Some(address.clone());
                         self.save();
                     }
-                    if theme::quiet(ui, self.text(Text::Remove)).clicked() {
+                    if !self.config.is_local(&address)
+                        && theme::quiet(ui, self.text(Text::Remove)).clicked()
+                    {
                         self.removing = Some(address.clone());
                     }
                 });
@@ -385,7 +394,7 @@ impl App {
     /// Offer to make the browser accept the certificate the person has compared.
     pub(super) fn browser_card(&mut self, ui: &mut Ui, server: &Server) {
         theme::card(ui, |ui| {
-            ui.label(RichText::new(self.text(Text::BrowserTitle)).strong());
+            theme::title(ui, self.text(Text::BrowserTitle));
             ui.label(self.text(Text::BrowserDetails));
             if self.preparing_browser {
                 ui.spinner();
