@@ -41,6 +41,8 @@ such as a customer's inquiry with article numbers and quantities. Everything els
 sorted by rules, search ranks by keywords). To connect a model, configure a provider as described
 in [operations](docs/operations.md#ai-provider).
 
+The [desktop launcher](docs/launcher.md) opens an installation from other computers with one click.
+
 See the [installation guide](https://notbs.org/docs/install/) and
 [operations](docs/operations.md) for profiles, demo data, access, updates and recovery.
 
